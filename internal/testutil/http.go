@@ -41,6 +41,13 @@ func WithHeader(name, value string) Option {
 	}
 }
 
+// WithRemoteAddr sets the remote address of the request
+func WithRemoteAddr(addr string) Option {
+	return func(c model.WebContext) {
+		c.Request().RemoteAddr = addr
+	}
+}
+
 // WithAuthToken adds an authorization token to the request
 func WithAuthToken(token string) Option {
 	return func(c model.WebContext) {

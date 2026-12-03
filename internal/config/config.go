@@ -69,6 +69,12 @@ type HttpConfig struct {
 	SSOProxyAuth           bool     `env:"SSO_PROXY_AUTH_ENABLED,default=false"`
 	SSOProxyAuthHeaderName string   `env:"SSO_PROXY_AUTH_HEADER_NAME,default=Remote-User"`
 	SSOProxyAuthTrusted    []string `env:"SSO_PROXY_AUTH_TRUSTED,default=10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7"`
+
+	// Password login rate limiting: after LoginMaxFailures consecutive failed
+	// attempts for a (username, source) combination, further attempts are
+	// rejected for LoginCooldown. Setting either to 0 disables the limiter.
+	LoginMaxFailures int           `env:"HTTP_LOGIN_MAX_FAILURES,default=10"`
+	LoginCooldown    time.Duration `env:"HTTP_LOGIN_COOLDOWN,default=5m"`
 }
 
 // SetDefaults sets the default values for the configuration
@@ -159,6 +165,8 @@ func (c *Config) DebugConfiguration(logger *logrus.Logger) {
 	logger.Debugf(" SHIORI_SSO_PROXY_AUTH_ENABLED: %t", c.Http.SSOProxyAuth)
 	logger.Debugf(" SHIORI_SSO_PROXY_AUTH_HEADER_NAME: %s", c.Http.SSOProxyAuthHeaderName)
 	logger.Debugf(" SHIORI_SSO_PROXY_AUTH_TRUSTED: %v", c.Http.SSOProxyAuthTrusted)
+	logger.Debugf(" SHIORI_HTTP_LOGIN_MAX_FAILURES: %d", c.Http.LoginMaxFailures)
+	logger.Debugf(" SHIORI_HTTP_LOGIN_COOLDOWN: %s", c.Http.LoginCooldown)
 }
 
 func (c *Config) IsValid() error {

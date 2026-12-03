@@ -1,6 +1,7 @@
 package model
 
 import (
+	"github.com/go-shiori/shiori/internal/auth"
 	"github.com/go-shiori/shiori/internal/config"
 	"github.com/sirupsen/logrus"
 )
@@ -11,6 +12,7 @@ type Dependencies interface {
 	Domains() DomainDependencies
 	Config() *config.Config
 	Database() DB
+	LoginRateLimiter() *auth.LoginRateLimiter
 }
 
 // DomainDependencies represents the interface for domain-specific dependencies

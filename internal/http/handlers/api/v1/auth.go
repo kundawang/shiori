@@ -3,6 +3,7 @@ package api_v1
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"time"
 
@@ -10,6 +11,22 @@ import (
 	"github.com/go-shiori/shiori/internal/http/response"
 	"github.com/go-shiori/shiori/internal/model"
 )
+
+// invalidCredentialsMessage is the single external response for every
+// rejected password login attempt, whether the credentials are wrong, the
+// account does not exist or the identity is in cooldown, so the endpoint
+// does not leak account existence or lockout state.
+const invalidCredentialsMessage = "username or password do not match"
+
+// requestSource returns the identifier of the source the request comes
+// from, used together with the username as the rate limiting identity.
+func requestSource(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
 
 type loginRequestPayload struct {
 	Username   string `json:"username"`
@@ -52,11 +69,19 @@ func HandleLogin(deps model.Dependencies, c model.WebContext) {
 		return
 	}
 
-	account, err := deps.Domains().Auth().GetAccountFromCredentials(c.Request().Context(), payload.Username, payload.Password)
-	if err != nil {
-		response.SendError(c, http.StatusBadRequest, err.Error())
+	source := requestSource(c.Request())
+	if !deps.LoginRateLimiter().Allow(payload.Username, source) {
+		response.SendError(c, http.StatusBadRequest, invalidCredentialsMessage)
 		return
 	}
+
+	account, err := deps.Domains().Auth().GetAccountFromCredentials(c.Request().Context(), payload.Username, payload.Password)
+	if err != nil {
+		response.SendError(c, http.StatusBadRequest, invalidCredentialsMessage)
+		return
+	}
+
+	deps.LoginRateLimiter().RecordSuccess(payload.Username, source)
 
 	expiration := time.Hour
 	if payload.RememberMe {

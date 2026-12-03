@@ -1,16 +1,18 @@
 package dependencies
 
 import (
+	"github.com/go-shiori/shiori/internal/auth"
 	"github.com/go-shiori/shiori/internal/config"
 	"github.com/go-shiori/shiori/internal/model"
 	"github.com/sirupsen/logrus"
 )
 
 type Dependencies struct {
-	log      *logrus.Logger
-	domains  *domains
-	config   *config.Config
-	database model.DB
+	log              *logrus.Logger
+	domains          *domains
+	config           *config.Config
+	database         model.DB
+	loginRateLimiter *auth.LoginRateLimiter
 }
 
 func (d *Dependencies) Logger() *logrus.Logger {
@@ -27,6 +29,10 @@ func (d *Dependencies) Config() *config.Config {
 
 func (d *Dependencies) Database() model.DB {
 	return d.database
+}
+
+func (d *Dependencies) LoginRateLimiter() *auth.LoginRateLimiter {
+	return d.loginRateLimiter
 }
 
 type domains struct {
@@ -55,9 +61,10 @@ var _ model.DomainDependencies = (*domains)(nil)
 
 func NewDependencies(log *logrus.Logger, db model.DB, cfg *config.Config) *Dependencies {
 	return &Dependencies{
-		log:      log,
-		config:   cfg,
-		database: db,
-		domains:  &domains{},
+		log:              log,
+		config:           cfg,
+		database:         db,
+		domains:          &domains{},
+		loginRateLimiter: auth.NewLoginRateLimiter(cfg.Http.LoginMaxFailures, cfg.Http.LoginCooldown),
 	}
 }
