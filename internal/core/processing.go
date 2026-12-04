@@ -18,6 +18,7 @@ import (
 
 	"github.com/disintegration/imaging"
 	"github.com/go-shiori/go-readability"
+	"github.com/go-shiori/shiori/internal/archive"
 	"github.com/go-shiori/shiori/internal/model"
 	"github.com/go-shiori/warc"
 	"github.com/pkg/errors"
@@ -179,6 +180,24 @@ func ProcessBookmark(deps model.Dependencies, req ProcessRequest) (book model.Bo
 		if err != nil {
 			return book, false, fmt.Errorf("failed to create archive: %v", err)
 		}
+
+		// Reuse storage for resources with identical payloads inside this
+		// archive (e.g. the same image referenced by several URLs). A
+		// failure here is not fatal: the archive is valid without it.
+		if n, err := archive.Deduplicate(tmpFile.Name()); err != nil {
+			log.Printf("failed to deduplicate archive for %s: %v", book.URL, err)
+		} else if n > 0 {
+			log.Printf("deduplicated %d resources in archive for %s", n, book.URL)
+		}
+
+		// Deduplicate may have replaced the archive file, so reopen it
+		// instead of copying from the stale file handle.
+		tmpFile.Close()
+		tmpFile, err = os.Open(tmpFile.Name())
+		if err != nil {
+			return book, false, fmt.Errorf("failed to reopen archive: %v", err)
+		}
+		defer tmpFile.Close()
 
 		dstPath := model.GetArchivePath(&book)
 		err = deps.Domains().Storage().WriteFile(dstPath, tmpFile)

@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/go-shiori/warc"
+	"github.com/go-shiori/shiori/internal/archive"
 	"github.com/spf13/afero"
 )
 
@@ -39,7 +39,7 @@ type AccountsDomain interface {
 
 type ArchiverDomain interface {
 	DownloadBookmarkArchive(book BookmarkDTO) (*BookmarkDTO, error)
-	GetBookmarkArchive(book *BookmarkDTO) (*warc.Archive, error)
+	GetBookmarkArchive(book *BookmarkDTO) (*archive.Archive, error)
 }
 
 type StorageDomain interface {

@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/go-shiori/shiori/internal/archive"
 	"github.com/go-shiori/shiori/internal/core"
 	"github.com/go-shiori/shiori/internal/dependencies"
 	"github.com/go-shiori/shiori/internal/model"
-	"github.com/go-shiori/warc"
 )
 
 type ArchiverDomain struct {
@@ -37,7 +37,7 @@ func (d *ArchiverDomain) DownloadBookmarkArchive(book model.BookmarkDTO) (*model
 	return &result, nil
 }
 
-func (d *ArchiverDomain) GetBookmarkArchive(book *model.BookmarkDTO) (*warc.Archive, error) {
+func (d *ArchiverDomain) GetBookmarkArchive(book *model.BookmarkDTO) (*archive.Archive, error) {
 	archivePath := model.GetArchivePath(book)
 
 	if !d.deps.Domains().Storage().FileExists(archivePath) {
@@ -45,7 +45,7 @@ func (d *ArchiverDomain) GetBookmarkArchive(book *model.BookmarkDTO) (*warc.Arch
 	}
 
 	// FIXME: This only works in local filesystem
-	return warc.Open(filepath.Join(d.deps.Config().Storage.DataDir, archivePath))
+	return archive.Open(filepath.Join(d.deps.Config().Storage.DataDir, archivePath))
 }
 
 func NewArchiverDomain(deps *dependencies.Dependencies) *ArchiverDomain {

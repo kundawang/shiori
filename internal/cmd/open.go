@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-shiori/shiori/internal/archive"
 	"github.com/go-shiori/shiori/internal/model"
-	"github.com/go-shiori/warc"
 	"github.com/julienschmidt/httprouter"
 	"github.com/spf13/cobra"
 )
@@ -134,12 +134,12 @@ func openHandler(cmd *cobra.Command, args []string) {
 	id := strconv.Itoa(bookmarks[0].ID)
 	archivePath := fp.Join(cfg.Storage.DataDir, "archive", id)
 
-	archive, err := warc.Open(archivePath)
+	arc, err := archive.Open(archivePath)
 	if err != nil {
 		cError.Printf("Failed to open archive: %v\n", err)
 		os.Exit(1)
 	}
-	defer archive.Close()
+	defer arc.Close()
 
 	// Create simple server
 	router := httprouter.New()
@@ -150,7 +150,7 @@ func openHandler(cmd *cobra.Command, args []string) {
 			resourceName = ""
 		}
 
-		content, contentType, err := archive.Read(resourceName)
+		content, contentType, err := arc.Read(resourceName)
 		if err != nil {
 			panic(err)
 		}

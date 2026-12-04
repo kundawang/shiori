@@ -69,20 +69,29 @@ func (d *StorageDomain) WriteData(dst string, data []byte) error {
 	return err
 }
 
-// WriteFile writes a file to storage.
+// WriteFile writes a file to storage. The content is first written to a
+// temporary file next to the destination and then renamed over it, so an
+// interrupted write never leaves a partially written file behind.
 func (d *StorageDomain) WriteFile(dst string, tmpFile *os.File) error {
-	if dst != "" && !d.DirExists(dst) {
-		err := d.fs.MkdirAll(filepath.Dir(dst), model.DataDirPerm)
+	dir := filepath.Dir(dst)
+	if !d.DirExists(dir) {
+		err := d.fs.MkdirAll(dir, model.DataDirPerm)
 		if err != nil {
 			return fmt.Errorf("failed to create destination dir: %v", err)
 		}
 	}
 
-	dstFile, err := d.fs.Create(dst)
+	dstFile, err := afero.TempFile(d.fs, dir, ".tmp-*")
 	if err != nil {
 		return fmt.Errorf("failed to create destination file: %v", err)
 	}
-	defer dstFile.Close()
+
+	// Best effort cleanup: a no-op once the rename below has succeeded.
+	tmpName := dstFile.Name()
+	defer func() {
+		dstFile.Close()
+		d.fs.Remove(tmpName)
+	}()
 
 	_, err = tmpFile.Seek(0, io.SeekStart)
 	if err != nil {
@@ -92,6 +101,14 @@ func (d *StorageDomain) WriteFile(dst string, tmpFile *os.File) error {
 	_, err = io.Copy(dstFile, tmpFile)
 	if err != nil {
 		return fmt.Errorf("failed to copy file to the destination")
+	}
+
+	if err := dstFile.Close(); err != nil {
+		return fmt.Errorf("failed to close destination file: %v", err)
+	}
+
+	if err := d.fs.Rename(tmpName, dst); err != nil {
+		return fmt.Errorf("failed to move file to the destination: %v", err)
 	}
 
 	return nil
