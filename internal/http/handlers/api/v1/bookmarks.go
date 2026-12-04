@@ -137,8 +137,18 @@ func HandleUpdateCache(deps model.Dependencies, c model.WebContext) {
 				return
 			}
 
+			// Persist the processed content. UpdateBookmarkCache already
+			// reconciled and wrote the has_archive/has_ebook columns, so a
+			// save failure here only affects content/metadata.
+			saved, err := deps.Database().SaveBookmarks(c.Request().Context(), false, *updatedBook)
+			if err != nil {
+				deps.Logger().WithError(err).Error("error saving updated bookmark")
+				chProblem <- book.ID
+				return
+			}
+
 			mx.Lock()
-			bookmarks[i] = *updatedBook
+			bookmarks[i] = saved[0]
 			mx.Unlock()
 		}(i, book)
 	}

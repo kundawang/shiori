@@ -16,6 +16,8 @@ type Bookmark struct {
 	CreatedAt  string `db:"created_at"`
 	ModifiedAt string `db:"modified_at"`
 	HasContent bool   `db:"has_content"`
+	HasArchive bool   `db:"has_archive"`
+	HasEbook   bool   `db:"has_ebook"`
 }
 
 // BookmarkDTO is the bookmark object representation in database and the data transfer object
@@ -34,8 +36,8 @@ type BookmarkDTO struct {
 	ImageURL      string   `db:"image_url"     json:"imageURL"`
 	HasContent    bool     `db:"has_content"   json:"hasContent"`
 	Tags          []TagDTO `json:"tags"`
-	HasArchive    bool     `json:"hasArchive"`
-	HasEbook      bool     `json:"hasEbook"`
+	HasArchive    bool     `db:"has_archive" json:"hasArchive"`
+	HasEbook      bool     `db:"has_ebook"   json:"hasEbook"`
 	CreateArchive bool     `json:"create_archive"` // TODO: migrate outside the DTO
 	CreateEbook   bool     `json:"create_ebook"`   // TODO: migrate outside the DTO
 }
@@ -52,6 +54,8 @@ func (dto *BookmarkDTO) ToBookmark() Bookmark {
 		CreatedAt:  dto.CreatedAt,
 		ModifiedAt: dto.ModifiedAt,
 		HasContent: dto.HasContent,
+		HasArchive: dto.HasArchive,
+		HasEbook:   dto.HasEbook,
 	}
 }
 
@@ -67,6 +71,8 @@ func (b *Bookmark) ToDTO() BookmarkDTO {
 		CreatedAt:  b.CreatedAt,
 		ModifiedAt: b.ModifiedAt,
 		HasContent: b.HasContent,
+		HasArchive: b.HasArchive,
+		HasEbook:   b.HasEbook,
 		Tags:       []TagDTO{},
 	}
 }

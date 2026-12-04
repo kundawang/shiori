@@ -64,6 +64,8 @@ var sqliteMigrations = []migration{
 	newFileMigration("0.3.0", "0.4.0", "sqlite/0002_denormalize_content"),
 	newFileMigration("0.4.0", "0.5.0", "sqlite/0003_uniq_id"),
 	newFileMigration("0.5.0", "0.6.0", "sqlite/0004_created_time"),
+	newFileMigration("0.6.0", "0.7.0", "sqlite/0005_archive_ebook_flags"),
+	newFileMigration("0.7.0", "0.8.0", "sqlite/0006_backfill_marker"),
 }
 
 // SQLiteDatabase is implementation of Database interface
@@ -211,6 +213,28 @@ func (db *SQLiteDatabase) SetDatabaseSchemaVersion(ctx context.Context, version 
 	return nil
 }
 
+// IsBookmarkAvailabilityBackfilled reports whether the one-time backfill of
+// the archive/ebook availability flags has already run.
+func (db *SQLiteDatabase) IsBookmarkAvailabilityBackfilled(ctx context.Context) (bool, error) {
+	var backfilled bool
+	err := db.reader.GetContext(ctx, &backfilled, "SELECT availability_backfilled FROM shiori_system")
+	if err != nil {
+		return false, fmt.Errorf("failed to get availability backfill marker: %w", err)
+	}
+	return backfilled, nil
+}
+
+// SetBookmarkAvailabilityBackfilled records that the backfill completed.
+func (db *SQLiteDatabase) SetBookmarkAvailabilityBackfilled(ctx context.Context) error {
+	if err := db.withTxRetry(ctx, func(tx *sqlx.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE shiori_system SET availability_backfilled = TRUE")
+		return err
+	}); err != nil {
+		return fmt.Errorf("failed to set availability backfill marker: %w", err)
+	}
+	return nil
+}
+
 // SaveBookmarks saves new or updated bookmarks to database.
 // Returns the saved ID and error message if any happened.
 func (db *SQLiteDatabase) SaveBookmarks(ctx context.Context, create bool, bookmarks ...model.BookmarkDTO) ([]model.BookmarkDTO, error) {
@@ -220,15 +244,16 @@ func (db *SQLiteDatabase) SaveBookmarks(ctx context.Context, create bool, bookma
 		// Prepare statement
 
 		stmtInsertBook, err := tx.PreparexContext(ctx, `INSERT INTO bookmark
-			(url, title, excerpt, author, public, modified_at, has_content, created_at)
-			VALUES(?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
+			(url, title, excerpt, author, public, modified_at, has_content, has_archive, has_ebook, created_at)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
 		if err != nil {
 			return fmt.Errorf("failed to prepare insert book statement: %w", err)
 		}
 
 		stmtUpdateBook, err := tx.PreparexContext(ctx, `UPDATE bookmark SET
 			url = ?, title = ?,	excerpt = ?, author = ?,
-			public = ?, modified_at = ?, has_content = ?
+			public = ?, modified_at = ?, has_content = ?,
+			has_archive = ?, has_ebook = ?
 			WHERE id = ?`)
 		if err != nil {
 			return fmt.Errorf("failed to prepare update book statement: %w", err)
@@ -297,10 +322,13 @@ func (db *SQLiteDatabase) SaveBookmarks(ctx context.Context, create bool, bookma
 			if create {
 				book.CreatedAt = modifiedTime
 				err = stmtInsertBook.QueryRowContext(ctx,
-					book.URL, book.Title, book.Excerpt, book.Author, book.Public, book.ModifiedAt, hasContent, book.CreatedAt).Scan(&book.ID)
+					book.URL, book.Title, book.Excerpt, book.Author, book.Public,
+					book.ModifiedAt, hasContent, book.HasArchive, book.HasEbook,
+					book.CreatedAt).Scan(&book.ID)
 			} else {
 				_, err = stmtUpdateBook.ExecContext(ctx,
-					book.URL, book.Title, book.Excerpt, book.Author, book.Public, book.ModifiedAt, hasContent, book.ID)
+					book.URL, book.Title, book.Excerpt, book.Author, book.Public,
+					book.ModifiedAt, hasContent, book.HasArchive, book.HasEbook, book.ID)
 			}
 			if err != nil {
 				return fmt.Errorf("failed to delete bookmark content: %w", err)
@@ -396,7 +424,9 @@ func (db *SQLiteDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBook
 		b.public,
 		b.created_at,
 		b.modified_at,
-		b.has_content
+		b.has_content,
+		b.has_archive,
+		b.has_ebook
 		FROM bookmark b
 		WHERE 1`
 
@@ -756,7 +786,7 @@ func (db *SQLiteDatabase) GetBookmark(ctx context.Context, id int, url string) (
 	sb := sqlbuilder.NewSelectBuilder()
 	sb.Select(
 		"b.id", "b.url", "b.title", "b.excerpt", "b.author", "b.public", "b.modified_at",
-		"bc.content", "bc.html", "b.has_content", "b.created_at")
+		"bc.content", "bc.html", "b.has_content", "b.has_archive", "b.has_ebook", "b.created_at")
 	sb.From("bookmark b")
 	sb.JoinWithOption(sqlbuilder.LeftJoin, "bookmark_content bc", "bc.docid = b.id")
 
@@ -1174,6 +1204,8 @@ func (db *SQLiteDatabase) SaveBookmark(ctx context.Context, bookmark model.Bookm
 		sb.Assign("public", bookmark.Public),
 		sb.Assign("modified_at", bookmark.ModifiedAt),
 		sb.Assign("has_content", bookmark.HasContent),
+		sb.Assign("has_archive", bookmark.HasArchive),
+		sb.Assign("has_ebook", bookmark.HasEbook),
 	)
 	sb.Where(sb.Equal("id", bookmark.ID))
 
@@ -1187,6 +1219,20 @@ func (db *SQLiteDatabase) SaveBookmark(ctx context.Context, bookmark model.Bookm
 			return fmt.Errorf("failed to update bookmark: %w", err)
 		}
 
+		return nil
+	})
+}
+
+// UpdateBookmarkAvailability persists the actual storage availability of the
+// offline archive and ebook for a bookmark.
+func (db *SQLiteDatabase) UpdateBookmarkAvailability(ctx context.Context, id int, hasArchive bool, hasEbook bool) error {
+	return db.withTx(ctx, func(tx *sqlx.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			`UPDATE bookmark SET has_archive = ?, has_ebook = ? WHERE id = ?`,
+			hasArchive, hasEbook, id)
+		if err != nil {
+			return fmt.Errorf("failed to update bookmark availability: %w", err)
+		}
 		return nil
 	})
 }

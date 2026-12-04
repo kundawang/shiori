@@ -17,6 +17,14 @@ type BookmarksDomain interface {
 	GetBookmark(ctx context.Context, id DBID) (*BookmarkDTO, error)
 	GetBookmarks(ctx context.Context, ids []int) ([]BookmarkDTO, error)
 	UpdateBookmarkCache(ctx context.Context, bookmark BookmarkDTO, keepMetadata bool, skipExist bool) (*BookmarkDTO, error)
+	// SyncBookmarkAvailability checks the storage for the bookmark's archive
+	// and ebook and persists the result, returning the updated state.
+	SyncBookmarkAvailability(ctx context.Context, id DBID) (*BookmarkDTO, error)
+	// ReconcileBookmarkAvailability walks all bookmarks (in batches) and makes
+	// the persisted availability flags match the files actually in storage.
+	// It is used to backfill the flags after an upgrade and to repair stale
+	// state after files have been lost outside of shiori.
+	ReconcileBookmarkAvailability(ctx context.Context, batchSize int) error
 	BulkUpdateBookmarkTags(ctx context.Context, bookmarkIDs []int, tagIDs []int) error
 	AddTagToBookmark(ctx context.Context, bookmarkID int, tagID int) error
 	RemoveTagFromBookmark(ctx context.Context, bookmarkID int, tagID int) error

@@ -119,6 +119,16 @@ func addHandler(cmd *cobra.Command, args []string) {
 			cError.Printf("Failed to save bookmark with content: %v\n", err)
 			os.Exit(1)
 		}
+
+		// Persist the archive/ebook availability from the actual files, so
+		// failed generation never leaves stale flags.
+		synced, err := deps.Domains().Bookmarks().SyncBookmarkAvailability(
+			cmd.Context(), model.DBID(book.ID))
+		if err != nil {
+			cError.Printf("Failed to sync bookmark availability: %v\n", err)
+			os.Exit(1)
+		}
+		book = *synced
 	}
 
 	// Print added bookmark

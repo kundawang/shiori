@@ -63,6 +63,9 @@ func HandleBookmarkArchive(deps model.Dependencies, c model.WebContext) {
 		return
 	}
 
+	// The persisted flag is already reconciled in getBookmark, but the file
+	// could disappear in between; storage remains the source of truth for
+	// whether anything can actually be downloaded.
 	if !deps.Domains().Bookmarks().HasArchive(bookmark) {
 		response.NotFound(c)
 		return
@@ -87,6 +90,15 @@ func HandleBookmarkArchiveFile(deps model.Dependencies, c model.WebContext) {
 	}
 
 	if !deps.Domains().Bookmarks().HasArchive(bookmark) {
+		// The flag may have gone stale if the file was lost outside shiori;
+		// reconcile it so the next listing reflects the actual state.
+		if bookmark.HasArchive {
+			if _, syncErr := deps.Domains().Bookmarks().SyncBookmarkAvailability(
+				c.Request().Context(), model.DBID(bookmark.ID)); syncErr != nil {
+				deps.Logger().WithError(syncErr).
+					Errorf("failed to sync availability for bookmark %d", bookmark.ID)
+			}
+		}
 		response.NotFound(c)
 		return
 	}
@@ -165,6 +177,15 @@ func HandleBookmarkEbook(deps model.Dependencies, c model.WebContext) {
 
 	ebookPath := model.GetEbookPath(bookmark)
 	if !deps.Domains().Storage().FileExists(ebookPath) {
+		// Self-heal the persisted flag if the file has been lost outside
+		// shiori, so the next listing does not advertise a dead download.
+		if bookmark.HasEbook {
+			if _, syncErr := deps.Domains().Bookmarks().SyncBookmarkAvailability(
+				c.Request().Context(), model.DBID(bookmark.ID)); syncErr != nil {
+				deps.Logger().WithError(syncErr).
+					Errorf("failed to sync availability for bookmark %d", bookmark.ID)
+			}
+		}
 		response.SendError(c, http.StatusNotFound, "Ebook not found")
 		return
 	}

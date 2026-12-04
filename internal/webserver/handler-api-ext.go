@@ -7,9 +7,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
-	fp "path/filepath"
-	"strconv"
 
 	"github.com/go-shiori/shiori/internal/core"
 	"github.com/go-shiori/shiori/internal/model"
@@ -109,6 +106,12 @@ func (h *Handler) ApiInsertViaExtension(w http.ResponseWriter, r *http.Request, 
 		} else if _, err := h.DB.SaveBookmarks(ctx, false, book); err != nil {
 			log.Printf("error saving bookmark after downloading content: %s", err)
 		}
+
+		// Reconcile the availability flags with the files that processing
+		// actually produced (also repairs state when generation failed).
+		if _, err := h.dependencies.Domains().Bookmarks().SyncBookmarkAvailability(ctx, model.DBID(book.ID)); err != nil {
+			log.Printf("failed to sync bookmark availability: %s", err)
+		}
 	}
 
 	// Return the new bookmark
@@ -139,13 +142,11 @@ func (h *Handler) ApiDeleteViaExtension(w http.ResponseWriter, r *http.Request, 
 		err = h.DB.DeleteBookmarks(ctx, book.ID)
 		checkError(err)
 
-		// Delete thumbnail image and archives from local disk
-		strID := strconv.Itoa(book.ID)
-		imgPath := fp.Join(h.DataDir, "thumb", strID)
-		archivePath := fp.Join(h.DataDir, "archive", strID)
-
-		os.Remove(imgPath)
-		os.Remove(archivePath)
+		// Delete thumbnail image, archive and ebook from storage
+		storage := h.dependencies.Domains().Storage()
+		storage.FS().Remove(model.GetThumbnailPath(&book))
+		storage.FS().Remove(model.GetArchivePath(&book))
+		storage.FS().Remove(model.GetEbookPath(&book))
 	}
 
 	fmt.Fprint(w, 1)

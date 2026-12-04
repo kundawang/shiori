@@ -294,6 +294,15 @@ func updateHandler(cmd *cobra.Command, args []string) {
 		os.Exit(1)
 	}
 
+	// Reconcile the persisted availability flags with the files that the
+	// archival run actually produced, including failed generations.
+	for i := range bookmarks {
+		if _, err := deps.Domains().Bookmarks().SyncBookmarkAvailability(
+			cmd.Context(), model.DBID(bookmarks[i].ID)); err != nil {
+			cError.Printf("Failed to sync availability for bookmark %d: %v\n", bookmarks[i].ID, err)
+		}
+	}
+
 	// Print updated bookmarks
 	fmt.Println()
 	printBookmarks(bookmarks...)

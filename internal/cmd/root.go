@@ -111,6 +111,25 @@ func initShiori(ctx context.Context, cmd *cobra.Command) (*config.Config, *depen
 	dependencies.Domains().SetStorage(domains.NewStorageDomain(dependencies, afero.NewBasePathFs(afero.NewOsFs(), cfg.Storage.DataDir)))
 	dependencies.Domains().SetTags(domains.NewTagsDomain(dependencies))
 
+	// Backfill the persisted archive/ebook availability flags once, after the
+	// schema upgrade that introduced them. Listing bookmarks reads those
+	// flags instead of statting every file, so they must reflect reality on
+	// existing libraries. The marker makes this a one-time scan; afterwards
+	// flags are kept in sync on every generation/deletion and self-healed on
+	// single-bookmark access. ReconcileBookmarkAvailability remains available
+	// to repair stale state after files have been lost outside shiori.
+	backfilled, err := db.IsBookmarkAvailabilityBackfilled(ctx)
+	if err != nil {
+		logger.WithError(err).Warn("failed to read availability backfill marker")
+	}
+	if !backfilled {
+		if err := dependencies.Domains().Bookmarks().ReconcileBookmarkAvailability(ctx, 100); err != nil {
+			logger.WithError(err).Warn("failed to reconcile bookmark availability flags")
+		} else if err := db.SetBookmarkAvailabilityBackfilled(ctx); err != nil {
+			logger.WithError(err).Warn("failed to store availability backfill marker")
+		}
+	}
+
 	// Workaround: Get accounts to make sure at least one is present in the database.
 	// If there's no accounts in the database, create the shiori/gopher account the legacy api
 	// hardcoded in the login handler.

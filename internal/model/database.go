@@ -31,12 +31,23 @@ type DB interface {
 	// SetDatabaseSchemaVersion sets the version of the database
 	SetDatabaseSchemaVersion(ctx context.Context, version string) error
 
+	// IsBookmarkAvailabilityBackfilled reports whether the one-time backfill
+	// of the has_archive/has_ebook flags from storage has already run.
+	IsBookmarkAvailabilityBackfilled(ctx context.Context) (bool, error)
+
+	// SetBookmarkAvailabilityBackfilled records that the backfill completed.
+	SetBookmarkAvailabilityBackfilled(ctx context.Context) error
+
 	// SaveBookmarks saves bookmarks data to database.
 	SaveBookmarks(ctx context.Context, create bool, bookmarks ...BookmarkDTO) ([]BookmarkDTO, error)
 
 	// SaveBookmark saves a single bookmark to database without handling tags.
 	// It only updates the bookmark data in the database.
 	SaveBookmark(ctx context.Context, bookmark Bookmark) error
+
+	// UpdateBookmarkAvailability persists whether the offline archive and/or
+	// ebook of a bookmark are actually present in storage.
+	UpdateBookmarkAvailability(ctx context.Context, id int, hasArchive bool, hasEbook bool) error
 
 	// GetBookmarks fetch list of bookmarks based on submitted options.
 	GetBookmarks(ctx context.Context, opts DBGetBookmarksOptions) ([]BookmarkDTO, error)

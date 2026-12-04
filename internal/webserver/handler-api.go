@@ -7,7 +7,6 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"os"
 	"path"
 	fp "path/filepath"
 	"strconv"
@@ -91,22 +90,15 @@ func (h *Handler) ApiGetBookmarks(w http.ResponseWriter, r *http.Request, ps htt
 	bookmarks, err := h.DB.GetBookmarks(ctx, searchOptions)
 	checkError(err)
 
-	// Get image URL for each bookmark, and check if it has archive
+	// Get image URL for each bookmark. The archive/ebook availability is
+	// read from the database flags, which are kept in sync with the storage
+	// by the bookmarks domain, so listing no longer stats every file.
 	for i := range bookmarks {
 		strID := strconv.Itoa(bookmarks[i].ID)
 		imgPath := fp.Join(h.DataDir, "thumb", strID)
-		archivePath := fp.Join(h.DataDir, "archive", strID)
-		ebookPath := fp.Join(h.DataDir, "ebook", strID+".epub")
 
 		if FileExists(imgPath) {
 			bookmarks[i].ImageURL = path.Join(h.RootPath, "bookmark", strID, "thumb")
-		}
-
-		if FileExists(archivePath) {
-			bookmarks[i].HasArchive = true
-		}
-		if FileExists(ebookPath) {
-			bookmarks[i].HasEbook = true
 		}
 	}
 
@@ -240,6 +232,10 @@ func (h *Handler) ApiInsertBookmark(w http.ResponseWriter, r *http.Request, ps h
 			if _, err := h.DB.SaveBookmarks(context.Background(), false, *bookmark); err != nil {
 				log.Printf("failed to save bookmark: %s", err)
 			}
+			if _, err := h.dependencies.Domains().Bookmarks().SyncBookmarkAvailability(
+				context.Background(), model.DBID(book.ID)); err != nil {
+				log.Printf("failed to sync bookmark availability: %s", err)
+			}
 		}()
 	} else {
 		// Workaround. Download content after saving the bookmark so we have the proper database
@@ -249,6 +245,12 @@ func (h *Handler) ApiInsertBookmark(w http.ResponseWriter, r *http.Request, ps h
 			log.Printf("error downloading boorkmark: %s", err)
 		} else if _, err := h.DB.SaveBookmarks(ctx, false, *book); err != nil {
 			log.Printf("failed to save bookmark: %s", err)
+		}
+		if err == nil {
+			if _, err := h.dependencies.Domains().Bookmarks().SyncBookmarkAvailability(
+				ctx, model.DBID(book.ID)); err != nil {
+				log.Printf("failed to sync bookmark availability: %s", err)
+			}
 		}
 	}
 
@@ -275,16 +277,12 @@ func (h *Handler) ApiDeleteBookmark(w http.ResponseWriter, r *http.Request, ps h
 	err = h.DB.DeleteBookmarks(ctx, ids...)
 	checkError(err)
 
-	// Delete thumbnail image and archives from local disk
+	// Delete thumbnail image, archives and ebooks from storage
+	storage := h.dependencies.Domains().Storage()
 	for _, id := range ids {
-		strID := strconv.Itoa(id)
-		imgPath := fp.Join(h.DataDir, "thumb", strID)
-		archivePath := fp.Join(h.DataDir, "archive", strID)
-		ebookPath := fp.Join(h.DataDir, "ebook", strID+".epub")
-
-		os.Remove(imgPath)
-		os.Remove(archivePath)
-		os.Remove(ebookPath)
+		storage.FS().Remove(model.GetThumbnailPath(&model.BookmarkDTO{ID: id}))
+		storage.FS().Remove(model.GetArchivePath(&model.BookmarkDTO{ID: id}))
+		storage.FS().Remove(model.GetEbookPath(&model.BookmarkDTO{ID: id}))
 	}
 
 	fmt.Fprint(w, 1)
@@ -362,7 +360,10 @@ func (h *Handler) ApiUpdateBookmark(w http.ResponseWriter, r *http.Request, ps h
 	// Add thumbnail image to the saved bookmarks again
 	newBook := res[0]
 	newBook.ImageURL = request.ImageURL
-	newBook.HasArchive = request.HasArchive
+	// Never let the client control the availability flags: they describe
+	// files in storage and are only written by the bookmarks domain.
+	newBook.HasArchive = book.HasArchive
+	newBook.HasEbook = book.HasEbook
 
 	// Return new saved result
 	w.Header().Set("Content-Type", "application/json")

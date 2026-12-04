@@ -3,10 +3,9 @@ package cmd
 import (
 	"fmt"
 	"os"
-	fp "path/filepath"
-	"strconv"
 	"strings"
 
+	"github.com/go-shiori/shiori/internal/model"
 	"github.com/spf13/cobra"
 )
 
@@ -29,7 +28,7 @@ func deleteCmd() *cobra.Command {
 }
 
 func deleteHandler(cmd *cobra.Command, args []string) {
-	cfg, deps := initShiori(cmd.Context(), cmd)
+	_, deps := initShiori(cmd.Context(), cmd)
 
 	// Parse flags
 	skipConfirm, _ := cmd.Flags().GetBool("yes")
@@ -60,20 +59,20 @@ func deleteHandler(cmd *cobra.Command, args []string) {
 		os.Exit(1)
 	}
 
-	// Delete thumbnail image and archives from local disk
+	// Delete thumbnail image, archives and ebooks from storage. The bookmark
+	// rows are already gone so the availability flags disappear with them;
+	// this only cleans up the files.
+	storage := deps.Domains().Storage()
 	if len(ids) == 0 {
-		thumbDir := fp.Join(cfg.Storage.DataDir, "thumb")
-		archiveDir := fp.Join(cfg.Storage.DataDir, "archive")
-		os.RemoveAll(thumbDir)
-		os.RemoveAll(archiveDir)
+		storage.FS().RemoveAll("thumb")
+		storage.FS().RemoveAll("archive")
+		storage.FS().RemoveAll("ebook")
 	} else {
 		for _, id := range ids {
-			strID := strconv.Itoa(id)
-			imgPath := fp.Join(cfg.Storage.DataDir, "thumb", strID)
-			archivePath := fp.Join(cfg.Storage.DataDir, "archive", strID)
-
-			os.Remove(imgPath)
-			os.Remove(archivePath)
+			book := &model.BookmarkDTO{ID: id}
+			storage.FS().Remove(model.GetThumbnailPath(book))
+			storage.FS().Remove(model.GetArchivePath(book))
+			storage.FS().Remove(model.GetEbookPath(book))
 		}
 	}
 

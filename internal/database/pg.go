@@ -70,6 +70,8 @@ var postgresMigrations = []migration{
 		return nil
 	}),
 	newFileMigration("0.3.0", "0.4.0", "postgres/0002_created_time"),
+	newFileMigration("0.4.0", "0.5.0", "postgres/0003_archive_ebook_flags"),
+	newFileMigration("0.5.0", "0.6.0", "postgres/0004_backfill_marker"),
 }
 
 // PGDatabase is implementation of Database interface
@@ -134,6 +136,28 @@ func (db *PGDatabase) SetDatabaseSchemaVersion(ctx context.Context, version stri
 	})
 }
 
+// IsBookmarkAvailabilityBackfilled reports whether the one-time backfill of
+// the archive/ebook availability flags has already run.
+func (db *PGDatabase) IsBookmarkAvailabilityBackfilled(ctx context.Context) (bool, error) {
+	var backfilled bool
+	err := db.GetContext(ctx, &backfilled, "SELECT availability_backfilled FROM shiori_system")
+	if err != nil {
+		return false, errors.WithStack(err)
+	}
+	return backfilled, nil
+}
+
+// SetBookmarkAvailabilityBackfilled records that the backfill completed.
+func (db *PGDatabase) SetBookmarkAvailabilityBackfilled(ctx context.Context) error {
+	return db.withTx(ctx, func(tx *sqlx.Tx) error {
+		_, err := tx.Exec("UPDATE shiori_system SET availability_backfilled = TRUE")
+		if err != nil {
+			return errors.WithStack(err)
+		}
+		return nil
+	})
+}
+
 // SaveBookmarks saves new or updated bookmarks to database.
 // Returns the saved ID and error message if any happened.
 func (db *PGDatabase) SaveBookmarks(ctx context.Context, create bool, bookmarks ...model.BookmarkDTO) (result []model.BookmarkDTO, err error) {
@@ -141,8 +165,8 @@ func (db *PGDatabase) SaveBookmarks(ctx context.Context, create bool, bookmarks 
 	if err := db.withTx(ctx, func(tx *sqlx.Tx) error {
 		// Prepare statement
 		stmtInsertBook, err := tx.Preparex(`INSERT INTO bookmark
-			(url, title, excerpt, author, public, content, html, modified_at, created_at)
-			VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			(url, title, excerpt, author, public, content, html, modified_at, created_at, has_archive, has_ebook)
+			VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		RETURNING id`)
 		if err != nil {
 			return errors.WithStack(err)
@@ -156,8 +180,10 @@ func (db *PGDatabase) SaveBookmarks(ctx context.Context, create bool, bookmarks 
 			public   = $5,
 			content  = $6,
 			html     = $7,
-			modified_at = $8
-			WHERE id = $9`)
+			modified_at = $8,
+			has_archive = $9,
+			has_ebook = $10
+			WHERE id = $11`)
 		if err != nil {
 			return errors.WithStack(err)
 		}
@@ -210,11 +236,13 @@ func (db *PGDatabase) SaveBookmarks(ctx context.Context, create bool, bookmarks 
 				book.CreatedAt = modifiedTime
 				err = stmtInsertBook.QueryRowContext(ctx,
 					book.URL, book.Title, book.Excerpt, book.Author,
-					book.Public, book.Content, book.HTML, book.ModifiedAt, book.CreatedAt).Scan(&book.ID)
+					book.Public, book.Content, book.HTML, book.ModifiedAt, book.CreatedAt,
+					book.HasArchive, book.HasEbook).Scan(&book.ID)
 			} else {
 				_, err = stmtUpdateBook.ExecContext(ctx,
 					book.URL, book.Title, book.Excerpt, book.Author,
-					book.Public, book.Content, book.HTML, book.ModifiedAt, book.ID)
+					book.Public, book.Content, book.HTML, book.ModifiedAt,
+					book.HasArchive, book.HasEbook, book.ID)
 			}
 			if err != nil {
 				return errors.WithStack(err)
@@ -288,7 +316,9 @@ func (db *PGDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBookmark
 		`public`,
 		`created_at`,
 		`modified_at`,
-		`content <> '' has_content`}
+		`content <> '' has_content`,
+		`has_archive`,
+		`has_ebook`}
 
 	if opts.WithContent {
 		columns = append(columns, `content`, `html`)
@@ -582,7 +612,7 @@ func (db *PGDatabase) GetBookmark(ctx context.Context, id int, url string) (mode
 	sb := sqlbuilder.PostgreSQL.NewSelectBuilder()
 	sb.Select(
 		"id", "url", "title", "excerpt", "author", `"public"`, "modified_at",
-		"content", "html", "created_at", "has_content")
+		"content", "html", "created_at", "has_content", "has_archive", "has_ebook")
 	sb.From("bookmark")
 
 	// Add conditions
@@ -1014,6 +1044,8 @@ func (db *PGDatabase) SaveBookmark(ctx context.Context, bookmark model.Bookmark)
 		sb.Assign("public", bookmark.Public),
 		sb.Assign("modified_at", bookmark.ModifiedAt),
 		sb.Assign("has_content", bookmark.HasContent),
+		sb.Assign("has_archive", bookmark.HasArchive),
+		sb.Assign("has_ebook", bookmark.HasEbook),
 	)
 	sb.Where(sb.Equal("id", bookmark.ID))
 
@@ -1027,6 +1059,20 @@ func (db *PGDatabase) SaveBookmark(ctx context.Context, bookmark model.Bookmark)
 			return fmt.Errorf("failed to update bookmark: %w", err)
 		}
 
+		return nil
+	})
+}
+
+// UpdateBookmarkAvailability persists the actual storage availability of the
+// offline archive and ebook for a bookmark.
+func (db *PGDatabase) UpdateBookmarkAvailability(ctx context.Context, id int, hasArchive bool, hasEbook bool) error {
+	return db.withTx(ctx, func(tx *sqlx.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			`UPDATE bookmark SET has_archive = $1, has_ebook = $2 WHERE id = $3`,
+			hasArchive, hasEbook, id)
+		if err != nil {
+			return fmt.Errorf("failed to update bookmark availability: %w", err)
+		}
 		return nil
 	})
 }
