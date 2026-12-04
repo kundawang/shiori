@@ -165,6 +165,14 @@
 			}
 		}
 
+		// javascript: bookmarklets are shown as inert, monospaced text and
+		// never as a navigable link.
+		.bookmarklet-url {
+			font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+			font-size: 0.82em;
+			opacity: 0.85;
+		}
+
 		// Display bookmark menu items on small/medium screens
 		@media (max-width: 1024px) {
 			a {

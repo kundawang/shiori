@@ -194,6 +194,12 @@ func ProcessBookmark(deps model.Dependencies, req ProcessRequest) (book model.Bo
 }
 
 func DownloadBookImage(deps model.Dependencies, url, dstPath string) error {
+	// Never fetch images (or anything else) from non-http(s) URLs such as
+	// javascript: bookmarklets.
+	if !IsFetchableURL(url) {
+		return fmt.Errorf("refusing to download image from non-http(s) URL: %q", url)
+	}
+
 	// Fetch data from URL
 	resp, err := httpClient.Get(url)
 	if err != nil {

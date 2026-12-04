@@ -210,8 +210,10 @@ func (h *Handler) ApiInsertBookmark(w http.ResponseWriter, r *http.Request, ps h
 		book.Tags[i] = tag.ToDTO()
 	}
 
-	// Clean up bookmark URL
-	book.URL, err = core.RemoveUTMParams(book.URL)
+	// Clean up bookmark URL. Ordinary URLs get UTM parameters removed;
+	// javascript: bookmarklets are validated and preserved verbatim as
+	// inert text.
+	book.URL, err = core.CleanBookmarkURL(book.URL)
 	if err != nil {
 		panic(fmt.Errorf("failed to clean URL: %v", err))
 	}
@@ -327,8 +329,10 @@ func (h *Handler) ApiUpdateBookmark(w http.ResponseWriter, r *http.Request, ps h
 	book.Excerpt = request.Excerpt
 	book.Public = request.Public
 
-	// Clean up bookmark URL
-	book.URL, err = core.RemoveUTMParams(book.URL)
+	// Clean up bookmark URL. Ordinary URLs get UTM parameters removed;
+	// javascript: bookmarklets are validated and preserved verbatim as
+	// inert text.
+	book.URL, err = core.CleanBookmarkURL(book.URL)
 	if err != nil {
 		panic(fmt.Errorf("failed to clean URL: %v", err))
 	}

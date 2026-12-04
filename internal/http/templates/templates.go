@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/go-shiori/shiori/internal/config"
+	"github.com/go-shiori/shiori/internal/core"
 	views "github.com/go-shiori/shiori/internal/view"
 	webapp "github.com/go-shiori/shiori/webapp"
 )
@@ -16,6 +17,14 @@ const (
 )
 
 var templates *template.Template
+
+// templateFuncs are helpers available to the server-rendered HTML templates.
+var templateFuncs = template.FuncMap{
+	// isBookmarkletURL reports whether a bookmark URL is a javascript:
+	// bookmarklet. Such URLs are rendered as inert text instead of clickable
+	// links, so the share/archive pages can never execute or request them.
+	"isBookmarkletURL": core.IsBookmarkletURL,
+}
 
 // SetupTemplates initializes the templates for the webserver
 func SetupTemplates(config *config.Config) error {
@@ -31,6 +40,7 @@ func SetupTemplates(config *config.Config) error {
 
 	templates, err = template.New("html").
 		Delims(leftTemplateDelim, rightTemplateDelim).
+		Funcs(templateFuncs).
 		ParseFS(fs, globs...)
 
 	if err != nil {

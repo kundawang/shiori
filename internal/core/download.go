@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -10,7 +11,15 @@ var httpClient = &http.Client{Timeout: time.Minute}
 
 // DownloadBookmark downloads bookmarked page from specified URL.
 // Return response body, make sure to close it later.
+//
+// Only http and https URLs are fetched. Bookmarklets (javascript: URLs) and
+// any other non-web scheme are rejected before an HTTP request is created,
+// so importing or storing them can never trigger a server-side request.
 func DownloadBookmark(url string) (io.ReadCloser, string, error) {
+	if !IsFetchableURL(url) {
+		return nil, "", fmt.Errorf("refusing to download URL with non-http(s) scheme: %q", url)
+	}
+
 	// Prepare download request
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {

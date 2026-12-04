@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -15,6 +17,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// allowBookmarkletsEnv explicitly enables javascript: bookmarklet import via
+// the environment. The --allow-bookmarklets flag is the primary, documented
+// opt-in; the environment variable is provided for scripted/container usage.
+const allowBookmarkletsEnv = "SHIORI_IMPORT_ALLOW_BOOKMARKLETS"
+
 func importCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import source-file",
@@ -24,6 +31,11 @@ func importCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolP("generate-tag", "t", false, "Auto generate tag from bookmark's category")
+	cmd.Flags().Bool("allow-bookmarklets", false,
+		"Import javascript: bookmarklets from the file and store them as inert text (disabled by default)")
+	// bookmarklets is a short alias for --allow-bookmarklets.
+	cmd.Flags().Bool("bookmarklets", false,
+		"Alias for --allow-bookmarklets: import javascript: bookmarklets as inert text")
 
 	return cmd
 }
@@ -43,6 +55,15 @@ func importHandler(cmd *cobra.Command, args []string) {
 		generateTag = submit == "y"
 	}
 
+	allowBookmarklets, _ := cmd.Flags().GetBool("allow-bookmarklets")
+	if !allowBookmarklets {
+		bookmarkletsFlag, _ := cmd.Flags().GetBool("bookmarklets")
+		allowBookmarklets = bookmarkletsFlag
+	}
+	if !allowBookmarklets {
+		allowBookmarklets = envBool(os.Getenv(allowBookmarkletsEnv))
+	}
+
 	// Open bookmark's file
 	srcFile, err := os.Open(args[0])
 	if err != nil {
@@ -52,13 +73,50 @@ func importHandler(cmd *cobra.Command, args []string) {
 	defer srcFile.Close()
 
 	// Parse bookmark's file
-	bookmarks := []model.BookmarkDTO{}
-	mapURL := make(map[string]struct{})
-
-	doc, err := goquery.NewDocumentFromReader(srcFile)
+	bookmarks, err := parseNetscapeBookmarks(cmd.Context(), deps.Database(), srcFile, generateTag, allowBookmarklets)
 	if err != nil {
 		cError.Printf("Failed to parse bookmark: %v\n", err)
 		os.Exit(1)
+	}
+
+	// Save bookmark to database
+	bookmarks, err = deps.Database().SaveBookmarks(cmd.Context(), true, bookmarks...)
+	if err != nil {
+		cError.Printf("Failed to save bookmarks: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Print imported bookmark
+	fmt.Println()
+	printBookmarks(bookmarks...)
+}
+
+// envBool reports whether an environment variable holds an affirmative
+// boolean value (1, t, true, y, yes, case-insensitive).
+func envBool(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "t", "true", "y", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+// parseNetscapeBookmarks reads a Netscape Bookmark HTML document and returns
+// the bookmarks that are eligible to be persisted.
+//
+// When allowBookmarklets is false (the default) javascript: bookmarklets are
+// rejected by the same URL validation as before and skipped. When it is true,
+// strictly validated bookmarklets are accepted and preserved verbatim as
+// inert text. Rows that cannot be imported are reported and skipped, never
+// aborting the whole file.
+func parseNetscapeBookmarks(ctx context.Context, db model.DB, reader io.Reader, generateTag, allowBookmarklets bool) ([]model.BookmarkDTO, error) {
+	bookmarks := []model.BookmarkDTO{}
+	mapURL := make(map[string]struct{})
+
+	doc, err := goquery.NewDocumentFromReader(reader)
+	if err != nil {
+		return nil, err
 	}
 
 	doc.Find("dt>a").Each(func(_ int, a *goquery.Selection) {
@@ -69,7 +127,7 @@ func importHandler(cmd *cobra.Command, args []string) {
 
 		// Get metadata
 		title := a.Text()
-		url, _ := a.Attr("href")
+		rawURL, _ := a.Attr("href")
 		strTags, _ := a.Attr("tags")
 
 		dateStr, fieldExists := a.Attr("last_modified")
@@ -82,17 +140,19 @@ func importHandler(cmd *cobra.Command, args []string) {
 		if dateStr != "" {
 			modifiedTsInt, err := strconv.Atoi(dateStr)
 			if err != nil {
-				cError.Printf("Skip %s: date field is not valid: %s", url, err)
+				cError.Printf("Skip %s: date field is not valid: %s", rawURL, err)
 				return
 			}
 
 			modifiedDate = time.Unix(int64(modifiedTsInt), 0)
 		}
 
-		// Clean up URL
-		url, err = core.RemoveUTMParams(url)
+		// Clean up URL. Ordinary URLs keep the historical validation;
+		// bookmarklets are only accepted when explicitly enabled and then
+		// stored verbatim as inert text.
+		url, err := core.PrepareImportURL(rawURL, allowBookmarklets)
 		if err != nil {
-			cError.Printf("Skip %s: URL is not valid\n", url)
+			cError.Printf("Skip %s: URL is not valid\n", rawURL)
 			return
 		}
 
@@ -106,7 +166,7 @@ func importHandler(cmd *cobra.Command, args []string) {
 			return
 		}
 
-		_, exist, err := deps.Database().GetBookmark(cmd.Context(), 0, url)
+		_, exist, err := db.GetBookmark(ctx, 0, url)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			cError.Printf("Skip %s: Get Bookmark fail, %v", url, err)
 			return
@@ -150,14 +210,5 @@ func importHandler(cmd *cobra.Command, args []string) {
 		bookmarks = append(bookmarks, bookmark)
 	})
 
-	// Save bookmark to database
-	bookmarks, err = deps.Database().SaveBookmarks(cmd.Context(), true, bookmarks...)
-	if err != nil {
-		cError.Printf("Failed to save bookmarks: %v\n", err)
-		os.Exit(1)
-	}
-
-	// Print imported bookmark
-	fmt.Println()
-	printBookmarks(bookmarks...)
+	return bookmarks, nil
 }

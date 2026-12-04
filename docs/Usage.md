@@ -5,6 +5,7 @@ Before using `shiori`, make sure it has been installed on your system. By defaul
 - [Running Docker Container](#running-docker-container)
 - [Using Command Line Interface](#using-command-line-interface)
   - [Search syntax](#search-syntax)
+  - [Importing Netscape HTML and bookmarklets](#importing-netscape-html-and-bookmarklets)
 - [Using Web Interface](#using-web-interface)
 - [Community contributions](#community-contributions)
   - [Improved import from Pocket](#improved-import-from-pocket)
@@ -81,6 +82,18 @@ Use "shiori [command] --help" for more information about a command.
 
 With the `print` command line interface, you can use `-s` flag to submit keywords that will be searched either in url, title, excerpts or cached content.
 You may also use `-t` flag to include tags and `-e` flag to exclude tags.
+
+### Importing Netscape HTML and bookmarklets
+
+Use `shiori import bookmarks.html` to import a Netscape Bookmark file exported by a browser. Ordinary `http`/`https` links are validated and cleaned exactly as before.
+
+Browser bookmarklets use the `javascript:` scheme. They are **skipped by default** because their script is not a web page Shiori can fetch or archive. To import them, explicitly opt in with the `--allow-bookmarklets` flag (the shorter alias `--bookmarklets`, or the `SHIORI_IMPORT_ALLOW_BOOKMARKLETS=true` environment variable, work too):
+
+```
+shiori import --allow-bookmarklets bookmarks.html
+```
+
+Only well-formed `javascript:` entries from the imported file are accepted (non-empty script, no control characters, bounded size); every other invalid URL is still skipped. Bookmarklets are stored **verbatim as inert text**: the list and share pages render them as escaped text without a `javascript:` link, and the server never downloads, screenshots or archives them, so importing them cannot trigger script execution or outbound requests. Running `shiori export` afterwards writes them back as properly escaped Netscape HTML, so exporting and re-importing preserves them exactly.
 
 ## Using Web Interface
 

@@ -1,7 +1,7 @@
 var template = `
 <div class="bookmark" :class="{list: ListMode, 'no-thumbnail': HideThumbnail, selected: selected}">
-	<a class="bookmark-selector" 
-		v-if="editMode" 
+	<a class="bookmark-selector"
+		v-if="editMode"
 		@click="selectBookmark">
 	</a>
 	<a class="bookmark-link" :href="mainURL" target="_blank" rel="noopener noreferrer">
@@ -19,7 +19,8 @@ var template = `
 	</div>
 	<div class="spacer"></div>
 	<div class="bookmark-menu">
-		<a class="url" :href="url" target="_blank" rel="noopener noreferrer">
+		<span v-if="isBookmarklet" class="url bookmarklet-url" :title="url" dir="ltr">{{url}}</span>
+		<a v-else class="url" :href="url" target="_blank" rel="noopener noreferrer">
 			{{hostnameURL}}
 		</a>
 		<template v-if="!editMode && menuVisible">
@@ -68,11 +69,20 @@ export default {
 		},
 	},
 	computed: {
+		// Bookmarklets are stored as inert text. The list never binds a
+		// javascript: href (neither on the card nor on the URL line), so
+		// merely rendering the preview cannot execute or request the script.
+		isBookmarklet() {
+			return typeof this.url === "string" && /^\s*javascript:/i.test(this.url);
+		},
 		mainURL() {
 			if (this.hasContent) {
 				return new URL(`bookmark/${this.id}/content`, document.baseURI);
 			} else if (this.hasArchive) {
 				return new URL(`bookmark/${this.id}/archive`, document.baseURI);
+			} else if (this.isBookmarklet) {
+				// No href binding: the card title stays a non-navigating anchor.
+				return undefined;
 			} else {
 				return this.url;
 			}
@@ -85,8 +95,12 @@ export default {
 			}
 		},
 		hostnameURL() {
-			var url = new URL(this.url);
-			return url.hostname.replace(/^www\./, "");
+			try {
+				var url = new URL(this.url);
+				return url.hostname.replace(/^www\./, "");
+			} catch (e) {
+				return this.url;
+			}
 		},
 		thumbnailVisible() {
 			return this.imageURL !== "" && !this.HideThumbnail;

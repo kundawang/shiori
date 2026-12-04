@@ -25,7 +25,11 @@
 		<div id="header">
 			<p id="title" dir="auto">$$.Book.Title$$</p>
 			<div class="links">
+				$$if isBookmarkletURL .Book.URL$$
+				<span class="original-url bookmarklet-url" dir="ltr" title="$$.Book.URL$$">$$.Book.URL$$</span>
+				$$else$$
 				<a href="$$.Book.URL$$" target="_blank" rel="noopener noreferrer">View Original</a>
+				$$end$$
 				$$if .Book.HasArchive$$
 				<a href="bookmark/$$.Book.ID$$/archive">View Archive</a>
 				$$end$$
@@ -68,11 +72,12 @@
 				},
 				loadSetting() {
 					var opts = JSON.parse(localStorage.getItem("shiori-account")) || {},
-						ShowId = (typeof opts.config.ShowId === "boolean") ? opts.config.ShowId : false,
-						ListMode = (typeof opts.config.ListMode === "boolean") ? opts.config.ListMode : false,
-						Theme = (typeof opts.config.Theme === "string" && opts.config.Theme !== "") ? opts.config.Theme : "follow",
-						UseArchive = (typeof opts.config.UseArchive === "boolean") ? opts.config.UseArchive : false,
-						CreateEbook = (typeof opts.config.CreateEbook === "boolean") ? opts.config.CreateEbook : false;
+						cfg = opts.config || {},
+						ShowId = (typeof cfg.ShowId === "boolean") ? cfg.ShowId : false,
+						ListMode = (typeof cfg.ListMode === "boolean") ? cfg.ListMode : false,
+						Theme = (typeof cfg.Theme === "string" && cfg.Theme !== "") ? cfg.Theme : "follow",
+						UseArchive = (typeof cfg.UseArchive === "boolean") ? cfg.UseArchive : false,
+						CreateEbook = (typeof cfg.CreateEbook === "boolean") ? cfg.CreateEbook : false;
 
 					this.appOptions = {
 						ShowId: ShowId,
