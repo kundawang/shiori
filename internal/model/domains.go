@@ -59,3 +59,10 @@ type TagsDomain interface {
 	DeleteTag(ctx context.Context, id int) error
 	TagExists(ctx context.Context, id int) (bool, error)
 }
+
+// MaintenanceDomain runs the restricted, fixed-set bookmark maintenance
+// actions (readable rebuild and archive cleanup) behind queryable jobs.
+type MaintenanceDomain interface {
+	Enqueue(ctx context.Context, bookmarkID int, action MaintenanceAction) (MaintenanceJob, error)
+	GetJob(ctx context.Context, jobID string) (MaintenanceJob, error)
+}

@@ -384,6 +384,92 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/bookmarks/maintenance/jobs/{jobId}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Get the status of a bookmark maintenance job.",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Maintenance job ID",
+                        "name": "jobId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/model.MaintenanceJob"
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required"
+                    },
+                    "403": {
+                        "description": "Admin access required"
+                    },
+                    "404": {
+                        "description": "Job not found"
+                    }
+                }
+            }
+        },
+        "/api/v1/bookmarks/{id}/maintenance": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Run a restricted maintenance action on a bookmark.",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Bookmark ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Maintenance action",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api_v1.maintenancePayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/model.MaintenanceJob"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid bookmark ID, payload or action"
+                    },
+                    "401": {
+                        "description": "Authentication required"
+                    },
+                    "403": {
+                        "description": "Admin access required"
+                    },
+                    "404": {
+                        "description": "Bookmark not found"
+                    }
+                }
+            }
+        },
         "/api/v1/bookmarks/{id}/tags": {
             "get": {
                 "produces": [
@@ -813,6 +899,14 @@ const docTemplate = `{
                 }
             }
         },
+        "api_v1.maintenancePayload": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "$ref": "#/definitions/model.MaintenanceAction"
+                }
+            }
+        },
         "api_v1.readableResponseMessage": {
             "type": "object",
             "properties": {
@@ -968,6 +1062,59 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "model.MaintenanceAction": {
+            "type": "string",
+            "enum": [
+                "rebuild_readable",
+                "clear_archive"
+            ],
+            "x-enum-varnames": [
+                "MaintenanceActionRebuildReadable",
+                "MaintenanceActionClearArchive"
+            ]
+        },
+        "model.MaintenanceJob": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "$ref": "#/definitions/model.MaintenanceAction"
+                },
+                "bookmark_id": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "error": {
+                    "description": "Error holds the human readable failure reason. It is empty while the\njob is pending, running or has succeeded.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/model.MaintenanceJobStatus"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.MaintenanceJobStatus": {
+            "type": "string",
+            "enum": [
+                "pending",
+                "running",
+                "succeeded",
+                "failed"
+            ],
+            "x-enum-varnames": [
+                "MaintenanceJobStatusPending",
+                "MaintenanceJobStatusRunning",
+                "MaintenanceJobStatusSucceeded",
+                "MaintenanceJobStatusFailed"
+            ]
         },
         "model.TagDTO": {
             "type": "object",

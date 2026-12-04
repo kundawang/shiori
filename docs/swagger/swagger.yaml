@@ -52,6 +52,11 @@ definitions:
       token:
         type: string
     type: object
+  api_v1.maintenancePayload:
+    properties:
+      action:
+        $ref: '#/definitions/model.MaintenanceAction'
+    type: object
   api_v1.readableResponseMessage:
     properties:
       content:
@@ -155,6 +160,46 @@ definitions:
       url:
         type: string
     type: object
+  model.MaintenanceAction:
+    enum:
+    - rebuild_readable
+    - clear_archive
+    type: string
+    x-enum-varnames:
+    - MaintenanceActionRebuildReadable
+    - MaintenanceActionClearArchive
+  model.MaintenanceJob:
+    properties:
+      action:
+        $ref: '#/definitions/model.MaintenanceAction'
+      bookmark_id:
+        type: integer
+      created_at:
+        type: string
+      error:
+        description: |-
+          Error holds the human readable failure reason. It is empty while the
+          job is pending, running or has succeeded.
+        type: string
+      id:
+        type: string
+      status:
+        $ref: '#/definitions/model.MaintenanceJobStatus'
+      updated_at:
+        type: string
+    type: object
+  model.MaintenanceJobStatus:
+    enum:
+    - pending
+    - running
+    - succeeded
+    - failed
+    type: string
+    x-enum-varnames:
+    - MaintenanceJobStatusPending
+    - MaintenanceJobStatusRunning
+    - MaintenanceJobStatusSucceeded
+    - MaintenanceJobStatusFailed
   model.TagDTO:
     properties:
       bookmark_count:
@@ -367,6 +412,38 @@ paths:
       summary: Refresh a token for an account
       tags:
       - Auth
+  /api/v1/bookmarks/{id}/maintenance:
+    post:
+      parameters:
+      - description: Bookmark ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Maintenance action
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/api_v1.maintenancePayload'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/model.MaintenanceJob'
+        "400":
+          description: Invalid bookmark ID, payload or action
+        "401":
+          description: Authentication required
+        "403":
+          description: Admin access required
+        "404":
+          description: Bookmark not found
+      summary: Run a restricted maintenance action on a bookmark.
+      tags:
+      - Auth
   /api/v1/bookmarks/{id}/tags:
     delete:
       parameters:
@@ -501,6 +578,30 @@ paths:
         "403":
           description: Token not provided/invalid
       summary: Get readable version of bookmark.
+      tags:
+      - Auth
+  /api/v1/bookmarks/maintenance/jobs/{jobId}:
+    get:
+      parameters:
+      - description: Maintenance job ID
+        in: path
+        name: jobId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/model.MaintenanceJob'
+        "401":
+          description: Authentication required
+        "403":
+          description: Admin access required
+        "404":
+          description: Job not found
+      summary: Get the status of a bookmark maintenance job.
       tags:
       - Auth
   /api/v1/system/info:

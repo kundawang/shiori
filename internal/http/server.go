@@ -172,6 +172,14 @@ func (s *HttpServer) Setup(cfg *config.Config, deps *dependencies.Dependencies) 
 		api_v1.HandleBookmarkReadable,
 		globalMiddleware...,
 	))
+	s.mux.HandleFunc("POST /api/v1/bookmarks/{id}/maintenance", ToHTTPHandler(deps,
+		api_v1.HandleBookmarkMaintenance,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("GET /api/v1/bookmarks/maintenance/jobs/{jobId}", ToHTTPHandler(deps,
+		api_v1.HandleBookmarkMaintenanceJob,
+		globalMiddleware...,
+	))
 	s.mux.HandleFunc("PUT /api/v1/bookmarks/bulk/tags", ToHTTPHandler(deps,
 		api_v1.HandleBulkUpdateBookmarkTags,
 		globalMiddleware...,
