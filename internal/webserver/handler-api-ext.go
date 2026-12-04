@@ -106,8 +106,13 @@ func (h *Handler) ApiInsertViaExtension(w http.ResponseWriter, r *http.Request, 
 		// request.
 		if err != nil && isFatalErr {
 			log.Printf("failed to process bookmark: %v", err)
-		} else if _, err := h.DB.SaveBookmarks(ctx, false, book); err != nil {
-			log.Printf("error saving bookmark after downloading content: %s", err)
+		} else if saved, saveErr := h.DB.SaveBookmarks(ctx, false, book); saveErr != nil {
+			log.Printf("error saving bookmark after downloading content: %s", saveErr)
+		} else if len(saved) > 0 {
+			// Return the persisted representation so the API timestamps match
+			// what was actually stored (the processed copy may have cleared
+			// ModifiedAt to trigger a fresh stamp).
+			book = saved[0]
 		}
 	}
 

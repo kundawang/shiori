@@ -199,9 +199,13 @@ func (db *PGDatabase) SaveBookmarks(ctx context.Context, create bool, bookmarks 
 				return errors.New("title must not be empty")
 			}
 
-			// Set modified time
+			// Set modified time. Empty means "stamp now"; otherwise canonicalize
+			// API/driver representations (RFC3339, offsets) to the UTC
+			// database format so the true instant is preserved on write-back.
 			if book.ModifiedAt == "" {
 				book.ModifiedAt = modifiedTime
+			} else {
+				book.ModifiedAt = model.CanonicalDatabaseTimestamp(book.ModifiedAt)
 			}
 
 			// Save bookmark
@@ -370,7 +374,7 @@ func (db *PGDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBookmark
 	case model.ByLastAdded:
 		query += ` ORDER BY id DESC`
 	case model.ByLastModified:
-		query += ` ORDER BY modified_at DESC`
+		query += " " + bookmarkModifiedOrderClause(db.flavor, "modified_at", "id")
 	default:
 		query += ` ORDER BY id`
 	}
@@ -395,6 +399,14 @@ func (db *PGDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBookmark
 	err = db.SelectContext(ctx, &bookmarks, query, args...)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, fmt.Errorf("failed to fetch data: %v", err)
+	}
+
+	// Normalize driver-specific timestamp representations (lib/pq returns
+	// TIMESTAMP columns as time.Time, which database/sql renders as
+	// RFC3339Nano when scanning into a string field) to canonical
+	// timezone-aware UTC strings at the boundary.
+	for i := range bookmarks {
+		model.NormalizeBookmarkTimestamps(&bookmarks[i])
 	}
 
 	// Fetch tags for each bookmarks
@@ -608,6 +620,9 @@ func (db *PGDatabase) GetBookmark(ctx context.Context, id int, url string) (mode
 		}
 		return book, false, fmt.Errorf("failed to get bookmark: %w", err)
 	}
+
+	// Normalize the scanned timestamps to canonical UTC representation.
+	model.NormalizeBookmarkTimestamps(&book)
 
 	// If bookmark exists, fetch its tags
 	if book.ID != 0 {

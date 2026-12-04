@@ -195,9 +195,13 @@ func (db *MySQLDatabase) SaveBookmarks(ctx context.Context, create bool, bookmar
 				return errors.New("title must not be empty")
 			}
 
-			// Set modified time
+			// Set modified time. Empty means "stamp now"; otherwise canonicalize
+			// API/driver representations (RFC3339, offsets) to the UTC
+			// database format so the true instant is preserved on write-back.
 			if book.ModifiedAt == "" {
 				book.ModifiedAt = modifiedTime
+			} else {
+				book.ModifiedAt = model.CanonicalDatabaseTimestamp(book.ModifiedAt)
 			}
 
 			// Save bookmark
@@ -377,7 +381,7 @@ func (db *MySQLDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBookm
 	case model.ByLastAdded:
 		query += ` ORDER BY id DESC`
 	case model.ByLastModified:
-		query += ` ORDER BY modified_at DESC`
+		query += " " + bookmarkModifiedOrderClause(db.flavor, "modified_at", "id")
 	default:
 		query += ` ORDER BY id`
 	}
@@ -398,6 +402,13 @@ func (db *MySQLDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBookm
 	err = db.Select(&bookmarks, query, args...)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, errors.WithStack(err)
+	}
+
+	// Normalize driver-specific timestamp representations (the MySQL driver
+	// returns TIMESTAMP values as raw text/[]byte with the default DSN) to
+	// canonical timezone-aware UTC strings at the boundary.
+	for i := range bookmarks {
+		model.NormalizeBookmarkTimestamps(&bookmarks[i])
 	}
 
 	// Fetch tags for each bookmark
@@ -597,6 +608,9 @@ func (db *MySQLDatabase) GetBookmark(ctx context.Context, id int, url string) (m
 		}
 		return book, false, fmt.Errorf("failed to get bookmark: %w", err)
 	}
+
+	// Normalize the scanned timestamps to canonical UTC representation.
+	model.NormalizeBookmarkTimestamps(&book)
 
 	// If bookmark exists, fetch its tags
 	if book.ID != 0 {
@@ -968,6 +982,9 @@ func (db *MySQLDatabase) SaveBookmark(ctx context.Context, bookmark model.Bookma
 	// Prepare modified time if not set
 	if bookmark.ModifiedAt == "" {
 		bookmark.ModifiedAt = time.Now().UTC().Format(model.DatabaseDateFormat)
+	} else {
+		// Preserve the true instant of any API/driver timestamp representation.
+		bookmark.ModifiedAt = model.CanonicalDatabaseTimestamp(bookmark.ModifiedAt)
 	}
 
 	// Check URL and title

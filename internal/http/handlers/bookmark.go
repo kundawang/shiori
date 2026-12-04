@@ -145,12 +145,23 @@ func HandleBookmarkThumbnail(deps model.Dependencies, c model.WebContext) {
 		return
 	}
 
+	headers := []http.Header{
+		{"Cache-Control": {"no-cache, must-revalidate"}},
+		{"ETag": {etag}},
+	}
+
+	// Emit a standards-compliant HTTP date for Last-Modified. The DTO
+	// timestamp is already normalized to timezone-aware UTC at the boundary;
+	// skip the header for missing/unparseable values (the deterministic zero
+	// instant carries no meaningful modification date).
+	if modifiedAt, ok := model.ParseTimestamp(bookmark.ModifiedAt); ok && !modifiedAt.IsZero() {
+		headers = append(headers, http.Header{
+			"Last-Modified": {modifiedAt.UTC().Format(http.TimeFormat)},
+		})
+	}
+
 	options := &response.SendFileOptions{
-		Headers: []http.Header{
-			{"Cache-Control": {"no-cache, must-revalidate"}},
-			{"Last-Modified": {bookmark.ModifiedAt}},
-			{"ETag": {etag}},
-		},
+		Headers: headers,
 	}
 
 	response.SendFile(c, deps.Domains().Storage(), model.GetThumbnailPath(bookmark), options)

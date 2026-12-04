@@ -285,9 +285,13 @@ func (db *SQLiteDatabase) SaveBookmarks(ctx context.Context, create bool, bookma
 				return errors.New("title must not be empty")
 			}
 
-			// Set modified time
+			// Set modified time. Empty means "stamp now"; otherwise canonicalize
+			// API/driver representations (RFC3339, offsets) to the UTC
+			// database format so the true instant is preserved on write-back.
 			if book.ModifiedAt == "" {
 				book.ModifiedAt = modifiedTime
+			} else {
+				book.ModifiedAt = model.CanonicalDatabaseTimestamp(book.ModifiedAt)
 			}
 
 			hasContent := book.Content != ""
@@ -480,7 +484,7 @@ func (db *SQLiteDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBook
 	case model.ByLastAdded:
 		query += ` ORDER BY b.id DESC`
 	case model.ByLastModified:
-		query += ` ORDER BY b.modified_at DESC`
+		query += " " + bookmarkModifiedOrderClause(db.flavor, "b.modified_at", "b.id")
 	default:
 		query += ` ORDER BY b.id`
 	}
@@ -501,6 +505,12 @@ func (db *SQLiteDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBook
 	err = db.reader.SelectContext(ctx, &bookmarks, query, args...)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, fmt.Errorf("failed to fetch accounts: %w", err)
+	}
+
+	// Normalize driver-specific timestamp representations to canonical
+	// timezone-aware UTC strings at the database-to-model boundary.
+	for i := range bookmarks {
+		model.NormalizeBookmarkTimestamps(&bookmarks[i])
 	}
 
 	// store bookmark IDs for further enrichment
@@ -782,6 +792,9 @@ func (db *SQLiteDatabase) GetBookmark(ctx context.Context, id int, url string) (
 		}
 		return book, false, fmt.Errorf("failed to get bookmark: %w", err)
 	}
+
+	// Normalize the scanned timestamps to canonical UTC representation.
+	model.NormalizeBookmarkTimestamps(&book)
 
 	// If bookmark exists, fetch its tags
 	if book.ID != 0 {

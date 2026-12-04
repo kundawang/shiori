@@ -60,10 +60,14 @@ func exportHandler(cmd *cobra.Command, args []string) {
 		`<DL>`)
 
 	for _, book := range bookmarks {
-		// Create Unix timestamp for bookmark
-		modifiedTime, err := time.Parse(model.DatabaseDateFormat, book.ModifiedAt)
-		if err != nil {
-			modifiedTime = time.Now()
+		// Create Unix timestamp for bookmark. The parser understands both the
+		// legacy "2006-01-02 15:04:05" database format (naive UTC) and the
+		// canonical timezone-aware RFC3339 API representation. Missing or
+		// illegal values normalize to the zero instant, which is not a real
+		// modification date; fall back to now like the previous parser did.
+		modifiedTime, ok := model.ParseTimestamp(book.ModifiedAt)
+		if !ok || modifiedTime.IsZero() {
+			modifiedTime = time.Now().UTC()
 		}
 		unixTimestamp := modifiedTime.Unix()
 
