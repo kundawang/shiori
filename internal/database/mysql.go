@@ -68,6 +68,9 @@ var mysqlMigrations = []migration{
 	newFileMigration("0.8.2", "0.8.3", "mysql/0008_set_modified_at_equal_created_at"),
 	newFileMigration("0.8.3", "0.8.4", "mysql/0009_index_for_created_at"),
 	newFileMigration("0.8.4", "0.8.5", "mysql/0010_index_for_modified_at"),
+	newFileMigration("0.8.5", "0.9.0", "mysql/0011_folders"),
+	newFileMigration("0.9.0", "0.9.1", "mysql/0012_bookmark_folder_column"),
+	newFileMigration("0.9.1", "0.9.2", "mysql/0013_bookmark_folder_fk"),
 }
 
 // MySQLDatabase is implementation of Database interface
@@ -298,7 +301,8 @@ func (db *MySQLDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBookm
 		`public`,
 		`created_at`,
 		`modified_at`,
-		`content <> "" as has_content`}
+		`content <> "" as has_content`,
+		`folder_id`}
 
 	if opts.WithContent {
 		columns = append(columns, `content`, `html`)
@@ -314,6 +318,17 @@ func (db *MySQLDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBookm
 	if len(opts.IDs) > 0 {
 		query += ` AND id IN (?)`
 		args = append(args, opts.IDs)
+	}
+
+	// Add where clause for the owning folder. A FolderID of 0 matches the
+	// bookmarks at the root, whose folder_id is NULL in the database.
+	if opts.FolderID != nil {
+		if *opts.FolderID == 0 {
+			query += ` AND folder_id IS NULL`
+		} else {
+			query += ` AND folder_id = ?`
+			args = append(args, int(*opts.FolderID))
+		}
 	}
 
 	// Add where clause for search keyword
@@ -446,6 +461,17 @@ func (db *MySQLDatabase) GetBookmarksCount(ctx context.Context, opts model.DBGet
 		args = append(args, opts.IDs)
 	}
 
+	// Add where clause for the owning folder. A FolderID of 0 matches the
+	// bookmarks at the root, whose folder_id is NULL in the database.
+	if opts.FolderID != nil {
+		if *opts.FolderID == 0 {
+			query += ` AND folder_id IS NULL`
+		} else {
+			query += ` AND folder_id = ?`
+			args = append(args, int(*opts.FolderID))
+		}
+	}
+
 	// Add where clause for search keyword
 	if opts.Keyword != "" {
 		query += ` AND (
@@ -573,7 +599,7 @@ func (db *MySQLDatabase) GetBookmark(ctx context.Context, id int, url string) (m
 	sb := sqlbuilder.NewSelectBuilder()
 	sb.Select(
 		"id", "url", "title", "excerpt", "author", `public`, "modified_at",
-		"content", "html", "created_at", "has_content")
+		"content", "html", "created_at", "has_content", "folder_id")
 	sb.From("bookmark")
 
 	// Add conditions

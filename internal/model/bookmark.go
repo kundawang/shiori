@@ -16,6 +16,9 @@ type Bookmark struct {
 	CreatedAt  string `db:"created_at"`
 	ModifiedAt string `db:"modified_at"`
 	HasContent bool   `db:"has_content"`
+	// FolderID is the folder containing the bookmark. A value of 0 means
+	// the bookmark is at the root, outside of any folder.
+	FolderID DBID `db:"folder_id"`
 }
 
 // BookmarkDTO is the bookmark object representation in database and the data transfer object
@@ -33,6 +36,7 @@ type BookmarkDTO struct {
 	HTML          string   `db:"html"          json:"html,omitempty"`
 	ImageURL      string   `db:"image_url"     json:"imageURL"`
 	HasContent    bool     `db:"has_content"   json:"hasContent"`
+	FolderID      DBID     `db:"folder_id"     json:"folderId"`
 	Tags          []TagDTO `json:"tags"`
 	HasArchive    bool     `json:"hasArchive"`
 	HasEbook      bool     `json:"hasEbook"`
@@ -52,6 +56,7 @@ func (dto *BookmarkDTO) ToBookmark() Bookmark {
 		CreatedAt:  dto.CreatedAt,
 		ModifiedAt: dto.ModifiedAt,
 		HasContent: dto.HasContent,
+		FolderID:   dto.FolderID,
 	}
 }
 
@@ -67,6 +72,7 @@ func (b *Bookmark) ToDTO() BookmarkDTO {
 		CreatedAt:  b.CreatedAt,
 		ModifiedAt: b.ModifiedAt,
 		HasContent: b.HasContent,
+		FolderID:   b.FolderID,
 		Tags:       []TagDTO{},
 	}
 }

@@ -2,11 +2,46 @@ package model
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 
 	"github.com/jmoiron/sqlx"
 )
 
 type DBID int
+
+// Scan implements sql.Scanner so nullable foreign keys, where SQL NULL
+// represents the root (e.g. a bookmark without a folder), are normalized
+// to the zero DBID value.
+func (id *DBID) Scan(src any) error {
+	if src == nil {
+		*id = 0
+		return nil
+	}
+
+	switch value := src.(type) {
+	case int64:
+		*id = DBID(value)
+	case int:
+		*id = DBID(value)
+	case []byte:
+		parsed, err := strconv.Atoi(string(value))
+		if err != nil {
+			return err
+		}
+		*id = DBID(parsed)
+	case string:
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			return err
+		}
+		*id = DBID(parsed)
+	default:
+		return fmt.Errorf("unsupported type for DBID: %T", src)
+	}
+
+	return nil
+}
 
 // DB is interface for accessing and manipulating data in database.
 type DB interface {
@@ -101,6 +136,45 @@ type DB interface {
 
 	// BookmarkExists checks if a bookmark with the given ID exists in the database
 	BookmarkExists(ctx context.Context, bookmarkID int) (bool, error)
+
+	// CreateFolder creates a new folder owned by the given user.
+	// A parentID of 0 places the folder at the user's root.
+	CreateFolder(ctx context.Context, folder Folder) (*Folder, error)
+
+	// UpdateFolder updates the name and/or parent of a folder.
+	// It must reject parent changes that would create a cycle and
+	// parent folders owned by another user.
+	UpdateFolder(ctx context.Context, folder Folder) (*Folder, error)
+
+	// GetFolder fetches a folder by its ID.
+	// It returns the folder and a boolean indicating whether it exists.
+	GetFolder(ctx context.Context, id DBID) (*FolderDTO, bool, error)
+
+	// GetFolders lists the folders owned by the given user.
+	// When parentID is non-nil only the direct children of that folder are
+	// returned; a parentID of 0 returns the root folders. When nil the whole
+	// tree of the user is returned.
+	GetFolders(ctx context.Context, userID DBID, parentID *DBID) ([]FolderDTO, error)
+
+	// GetFolderSubtree returns the IDs of the given folder and of all its
+	// descendants, regardless of depth.
+	GetFolderSubtree(ctx context.Context, folderID DBID) ([]DBID, error)
+
+	// DeleteFolder removes a folder. The strategy defines what happens to
+	// the bookmarks it (or its descendants) contains:
+	//   - FolderDeleteStrategyKeep: bookmarks are moved to the user's root.
+	//   - FolderDeleteStrategyMove: bookmarks are moved to destinationID.
+	//   - FolderDeleteStrategyRecursive: contained bookmarks are deleted.
+	// All descendant folders are removed in every case.
+	DeleteFolder(ctx context.Context, folderID DBID, strategy string, destinationID DBID) error
+
+	// FolderExists checks if a folder with the given ID exists in the database.
+	FolderExists(ctx context.Context, folderID DBID) (bool, error)
+
+	// UpdateBookmarkFolder moves a bookmark to the given folder.
+	// A folderID of 0 moves the bookmark to the user's root. It must reject
+	// folders owned by another user.
+	UpdateBookmarkFolder(ctx context.Context, bookmarkID int, folderID DBID) error
 }
 
 // DBOrderMethod is the order method for getting bookmarks
@@ -125,6 +199,10 @@ type DBGetBookmarksOptions struct {
 	OrderMethod  DBOrderMethod
 	Limit        int
 	Offset       int
+	// FolderID filters bookmarks by their containing folder. When non-nil,
+	// a value of 0 returns root bookmarks (no folder) while any other value
+	// returns the bookmarks of that specific folder.
+	FolderID *DBID
 }
 
 // DBListAccountsOptions is options for fetching accounts from database.

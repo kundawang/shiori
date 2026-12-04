@@ -64,6 +64,7 @@ var sqliteMigrations = []migration{
 	newFileMigration("0.3.0", "0.4.0", "sqlite/0002_denormalize_content"),
 	newFileMigration("0.4.0", "0.5.0", "sqlite/0003_uniq_id"),
 	newFileMigration("0.5.0", "0.6.0", "sqlite/0004_created_time"),
+	newFileMigration("0.6.0", "0.7.0", "sqlite/0005_folders"),
 }
 
 // SQLiteDatabase is implementation of Database interface
@@ -396,7 +397,8 @@ func (db *SQLiteDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBook
 		b.public,
 		b.created_at,
 		b.modified_at,
-		b.has_content
+		b.has_content,
+		b.folder_id
 		FROM bookmark b
 		WHERE 1`
 
@@ -407,6 +409,17 @@ func (db *SQLiteDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBook
 	if len(opts.IDs) > 0 {
 		query += ` AND b.id IN (?)`
 		args = append(args, opts.IDs)
+	}
+
+	// Add where clause for the owning folder. A FolderID of 0 matches the
+	// bookmarks at the root, whose folder_id is NULL in the database.
+	if opts.FolderID != nil {
+		if *opts.FolderID == 0 {
+			query += ` AND b.folder_id IS NULL`
+		} else {
+			query += ` AND b.folder_id = ?`
+			args = append(args, int(*opts.FolderID))
+		}
 	}
 
 	// Add where clause for search keyword
@@ -591,6 +604,17 @@ func (db *SQLiteDatabase) GetBookmarksCount(ctx context.Context, opts model.DBGe
 		args = append(args, opts.IDs)
 	}
 
+	// Add where clause for the owning folder. A FolderID of 0 matches the
+	// bookmarks at the root, whose folder_id is NULL in the database.
+	if opts.FolderID != nil {
+		if *opts.FolderID == 0 {
+			query += ` AND b.folder_id IS NULL`
+		} else {
+			query += ` AND b.folder_id = ?`
+			args = append(args, int(*opts.FolderID))
+		}
+	}
+
 	// Add where clause for search keyword
 	if opts.Keyword != "" {
 		query += ` AND (b.url LIKE '%' || ? || '%' OR b.excerpt LIKE '%' || ? || '%' OR b.id IN (
@@ -756,7 +780,7 @@ func (db *SQLiteDatabase) GetBookmark(ctx context.Context, id int, url string) (
 	sb := sqlbuilder.NewSelectBuilder()
 	sb.Select(
 		"b.id", "b.url", "b.title", "b.excerpt", "b.author", "b.public", "b.modified_at",
-		"bc.content", "bc.html", "b.has_content", "b.created_at")
+		"bc.content", "bc.html", "b.has_content", "b.created_at", "b.folder_id")
 	sb.From("bookmark b")
 	sb.JoinWithOption(sqlbuilder.LeftJoin, "bookmark_content bc", "bc.docid = b.id")
 

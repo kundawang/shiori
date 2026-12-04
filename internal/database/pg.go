@@ -70,6 +70,9 @@ var postgresMigrations = []migration{
 		return nil
 	}),
 	newFileMigration("0.3.0", "0.4.0", "postgres/0002_created_time"),
+	newFileMigration("0.4.0", "0.5.0", "postgres/0003_folders"),
+	newFileMigration("0.5.0", "0.5.1", "postgres/0004_bookmark_folder_column"),
+	newFileMigration("0.5.1", "0.5.2", "postgres/0005_bookmark_folder_fk"),
 }
 
 // PGDatabase is implementation of Database interface
@@ -288,7 +291,8 @@ func (db *PGDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBookmark
 		`public`,
 		`created_at`,
 		`modified_at`,
-		`content <> '' has_content`}
+		`content <> '' has_content`,
+		`folder_id`}
 
 	if opts.WithContent {
 		columns = append(columns, `content`, `html`)
@@ -304,6 +308,17 @@ func (db *PGDatabase) GetBookmarks(ctx context.Context, opts model.DBGetBookmark
 	if len(opts.IDs) > 0 {
 		query += ` AND id IN (:ids)`
 		arg["ids"] = opts.IDs
+	}
+
+	// Add where clause for the owning folder. A FolderID of 0 matches the
+	// bookmarks at the root, whose folder_id is NULL in the database.
+	if opts.FolderID != nil {
+		if *opts.FolderID == 0 {
+			query += ` AND folder_id IS NULL`
+		} else {
+			query += ` AND folder_id = :folder_id`
+			arg["folder_id"] = int(*opts.FolderID)
+		}
 	}
 
 	// Add where clause for search keyword
@@ -432,6 +447,17 @@ func (db *PGDatabase) GetBookmarksCount(ctx context.Context, opts model.DBGetBoo
 	if len(opts.IDs) > 0 {
 		query += ` AND id IN (:ids)`
 		arg["ids"] = opts.IDs
+	}
+
+	// Add where clause for the owning folder. A FolderID of 0 matches the
+	// bookmarks at the root, whose folder_id is NULL in the database.
+	if opts.FolderID != nil {
+		if *opts.FolderID == 0 {
+			query += ` AND folder_id IS NULL`
+		} else {
+			query += ` AND folder_id = :folder_id`
+			arg["folder_id"] = int(*opts.FolderID)
+		}
 	}
 
 	// Add where clause for search keyword
@@ -582,7 +608,7 @@ func (db *PGDatabase) GetBookmark(ctx context.Context, id int, url string) (mode
 	sb := sqlbuilder.PostgreSQL.NewSelectBuilder()
 	sb.Select(
 		"id", "url", "title", "excerpt", "author", `"public"`, "modified_at",
-		"content", "html", "created_at", "has_content")
+		"content", "html", "created_at", "has_content", "folder_id")
 	sb.From("bookmark")
 
 	// Add conditions

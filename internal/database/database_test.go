@@ -51,6 +51,12 @@ func testDatabase(t *testing.T, dbFactory testDatabaseFactory) {
 		"testRemoveTagFromBookmark": testRemoveTagFromBookmark,
 		"testTagBookmarkEdgeCases":  testTagBookmarkEdgeCases,
 		"testTagBookmarkOperations": testTagBookmarkOperations,
+		// Folders
+		"testFolderLifecycle":                    testFolderLifecycle,
+		"testBookmarkFolderAssignment":           testBookmarkFolderAssignment,
+		"testFolderDeleteStrategies":             testFolderDeleteStrategies,
+		"testFolderTagSearchAndExportUnaffected": testFolderTagSearchAndExportUnaffected,
+		"testFolderAccountDeletionCascade":       testFolderAccountDeletionCascade,
 		// Accounts
 		"testCreateAccount":              testCreateAccount,
 		"testCreateDuplicateAccount":     testCreateDuplicateAccount,

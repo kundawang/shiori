@@ -163,6 +163,31 @@ func (s *HttpServer) Setup(cfg *config.Config, deps *dependencies.Dependencies) 
 		api_v1.HandleDeleteTag,
 		globalMiddleware...,
 	))
+	// Folders
+	s.mux.HandleFunc("GET /api/v1/folders", ToHTTPHandler(deps,
+		api_v1.HandleListFolders,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("POST /api/v1/folders", ToHTTPHandler(deps,
+		api_v1.HandleCreateFolder,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("GET /api/v1/folders/{id}", ToHTTPHandler(deps,
+		api_v1.HandleGetFolder,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("PUT /api/v1/folders/{id}", ToHTTPHandler(deps,
+		api_v1.HandleUpdateFolder,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("DELETE /api/v1/folders/{id}", ToHTTPHandler(deps,
+		api_v1.HandleDeleteFolder,
+		globalMiddleware...,
+	))
+	s.mux.HandleFunc("PUT /api/v1/bookmarks/{id}/folder", ToHTTPHandler(deps,
+		api_v1.HandleMoveBookmarkFolder,
+		globalMiddleware...,
+	))
 	// Bookmarks
 	s.mux.HandleFunc("PUT /api/v1/bookmarks/cache", ToHTTPHandler(deps,
 		api_v1.HandleUpdateCache,

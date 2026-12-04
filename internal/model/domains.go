@@ -59,3 +59,28 @@ type TagsDomain interface {
 	DeleteTag(ctx context.Context, id int) error
 	TagExists(ctx context.Context, id int) (bool, error)
 }
+
+// FoldersDomain manages the per-user nested folders and the assignment of
+// bookmarks to them. Every method is scoped to the requesting user so that
+// folders (and the bookmarks inside them) of other accounts are never
+// visible or mutable.
+type FoldersDomain interface {
+	// ListFolders returns the folders owned by userID. When parentID is
+	// non-nil only the direct children of that folder are listed (0 means
+	// the root); otherwise the whole tree is returned.
+	ListFolders(ctx context.Context, userID DBID, parentID *DBID) ([]FolderDTO, error)
+	// GetFolder returns a single folder, failing with ErrFolderNotFound
+	// when the folder does not exist or belongs to another user.
+	GetFolder(ctx context.Context, userID, folderID DBID) (*FolderDTO, error)
+	// CreateFolder creates a folder owned by userID.
+	CreateFolder(ctx context.Context, folder Folder) (*Folder, error)
+	// UpdateFolder renames and/or moves a folder.
+	UpdateFolder(ctx context.Context, userID DBID, folder Folder) (*Folder, error)
+	// DeleteFolder removes a folder using the given strategy for its
+	// bookmarks. With FolderDeleteStrategyMove the destination folder ID
+	// must be provided.
+	DeleteFolder(ctx context.Context, userID, folderID DBID, strategy string, destinationID DBID) error
+	// MoveBookmark assigns a bookmark to a folder (0 detaches it to the
+	// root). Cross-user assignments are rejected.
+	MoveBookmark(ctx context.Context, userID DBID, bookmarkID int, folderID DBID) error
+}
