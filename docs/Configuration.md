@@ -81,6 +81,19 @@ To specify a custom path, set the `SHIORI_DIR` environment variable.
 
 Shiori uses an SQLite3 database stored in the above [data directory by default](#storage-configuration). If you prefer, you can also use MySQL or PostgreSQL database by setting the `SHIORI_DATABASE_URL` environment variable.
 
+#### Waiting for the database on startup
+
+By default Shiori fails fast when the database is not reachable on startup. In container orchestrated environments, where Shiori may be started before the database is ready, you can enable a bounded wait-for-database mode instead:
+
+| Environment variable                    | Default | Description                                                          |
+| --------------------------------------- | ------- | -------------------------------------------------------------------- |
+| `SHIORI_DATABASE_WAIT_ENABLED`          | `false` | Retry connecting to the database on startup instead of failing fast  |
+| `SHIORI_DATABASE_WAIT_TIMEOUT`          | `60s`   | Maximum time to wait for the database before exiting with an error   |
+| `SHIORI_DATABASE_WAIT_INITIAL_INTERVAL` | `500ms` | Backoff interval after the first failed connection attempt           |
+| `SHIORI_DATABASE_WAIT_MAX_INTERVAL`     | `5s`    | Maximum backoff interval between connection attempts                 |
+
+While waiting, the HTTP server is already up: the liveness probe (`GET /system/liveness`) keeps reporting success, but the readiness probe (`GET /system/readiness`) returns `503 Service Unavailable` and any other request is rejected with `503` as well. Once the database becomes reachable, migrations and initialization run exactly once and the readiness probe starts reporting `200 OK`. If the database does not become ready within `SHIORI_DATABASE_WAIT_TIMEOUT`, Shiori exits with an error containing the number of attempts, the elapsed time and the last connection error. Shutdown signals (`SIGINT`/`SIGTERM`) interrupt the wait.
+
 #### MySQL
 
 MySQL example: `SHIORI_DATABASE_URL="mysql://username:password@(hostname:port)/database?charset=utf8mb4"`

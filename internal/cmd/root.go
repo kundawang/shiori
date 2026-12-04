@@ -50,6 +50,24 @@ func ShioriCmd() *cobra.Command {
 }
 
 func initShiori(ctx context.Context, cmd *cobra.Command) (*config.Config, *dependencies.Dependencies) {
+	cfg, logger := initShioriConfig(cmd)
+
+	db, err := openDatabase(logger, ctx, cfg)
+	if err != nil {
+		logger.WithError(err).Fatal("error opening database")
+	}
+
+	// Migrate
+	if err := db.Migrate(ctx); err != nil {
+		logger.WithError(err).Fatalf("Error running migration")
+	}
+
+	return cfg, initShioriDependencies(cmd, cfg, logger, db)
+}
+
+// initShioriConfig initializes the logger and parses/validates the configuration,
+// without touching the database.
+func initShioriConfig(cmd *cobra.Command) (*config.Config, *logrus.Logger) {
 	logger := logrus.New()
 
 	portableMode, _ := cmd.Flags().GetBool("portable")
@@ -70,7 +88,7 @@ func initShiori(ctx context.Context, cmd *cobra.Command) (*config.Config, *depen
 		logger.SetLevel(lvl)
 	}
 
-	cfg := config.ParseServerConfiguration(ctx, logger)
+	cfg := config.ParseServerConfiguration(context.Background(), logger)
 	cfg.LogLevel = logger.Level.String()
 
 	if storageDirectory != "" {
@@ -89,32 +107,38 @@ func initShiori(ctx context.Context, cmd *cobra.Command) (*config.Config, *depen
 		logger.WithError(err).Fatal("error creating data directory")
 	}
 
-	db, err := openDatabase(logger, ctx, cfg)
-	if err != nil {
-		logger.WithError(err).Fatal("error opening database")
-	}
+	return cfg, logger
+}
 
-	// Migrate
-	if err := db.Migrate(ctx); err != nil {
-		logger.WithError(err).Fatalf("Error running migration")
-	}
+// initShioriDependencies creates the dependencies for an already connected and
+// migrated database, wiring the domains and ensuring the initial owner account.
+func initShioriDependencies(cmd *cobra.Command, cfg *config.Config, logger *logrus.Logger, db model.DB) *dependencies.Dependencies {
+	deps := dependencies.NewDependencies(logger, db, cfg)
+	wireShioriDomains(deps, cfg)
+	ensureShioriOwnerAccount(cmd, deps, cfg, logger)
+	return deps
+}
 
+// wireShioriDomains initializes the domain layer on top of the given dependencies.
+func wireShioriDomains(deps *dependencies.Dependencies, cfg *config.Config) {
 	if cfg.Development {
-		logger.Warn("Development mode is ENABLED, this will enable some helpers for local development, unsuitable for production environments")
+		deps.Logger().Warn("Development mode is ENABLED, this will enable some helpers for local development, unsuitable for production environments")
 	}
 
-	dependencies := dependencies.NewDependencies(logger, db, cfg)
-	dependencies.Domains().SetAuth(domains.NewAuthDomain(dependencies))
-	dependencies.Domains().SetAccounts(domains.NewAccountsDomain(dependencies))
-	dependencies.Domains().SetArchiver(domains.NewArchiverDomain(dependencies))
-	dependencies.Domains().SetBookmarks(domains.NewBookmarksDomain(dependencies))
-	dependencies.Domains().SetStorage(domains.NewStorageDomain(dependencies, afero.NewBasePathFs(afero.NewOsFs(), cfg.Storage.DataDir)))
-	dependencies.Domains().SetTags(domains.NewTagsDomain(dependencies))
+	deps.Domains().SetAuth(domains.NewAuthDomain(deps))
+	deps.Domains().SetAccounts(domains.NewAccountsDomain(deps))
+	deps.Domains().SetArchiver(domains.NewArchiverDomain(deps))
+	deps.Domains().SetBookmarks(domains.NewBookmarksDomain(deps))
+	deps.Domains().SetStorage(domains.NewStorageDomain(deps, afero.NewBasePathFs(afero.NewOsFs(), cfg.Storage.DataDir)))
+	deps.Domains().SetTags(domains.NewTagsDomain(deps))
+}
 
+// ensureShioriOwnerAccount makes sure at least one account exists in the database.
+func ensureShioriOwnerAccount(cmd *cobra.Command, deps *dependencies.Dependencies, cfg *config.Config, logger *logrus.Logger) {
 	// Workaround: Get accounts to make sure at least one is present in the database.
 	// If there's no accounts in the database, create the shiori/gopher account the legacy api
 	// hardcoded in the login handler.
-	accounts, err := dependencies.Domains().Accounts().ListAccounts(cmd.Context())
+	accounts, err := deps.Domains().Accounts().ListAccounts(cmd.Context())
 	if err != nil {
 		cError.Printf("Failed to get owner account: %v\n", err)
 		os.Exit(1)
@@ -127,14 +151,12 @@ func initShiori(ctx context.Context, cmd *cobra.Command) (*config.Config, *depen
 			Owner:    model.Ptr(true),
 		}
 
-		if _, err := dependencies.Domains().Accounts().CreateAccount(cmd.Context(), account); err != nil {
+		if _, err := deps.Domains().Accounts().CreateAccount(cmd.Context(), account); err != nil {
 			logger.WithError(err).Fatal("error ensuring owner account")
 		}
 	}
 
 	cfg.DebugConfiguration(logger)
-
-	return cfg, dependencies
 }
 
 func openDatabase(logger *logrus.Logger, ctx context.Context, cfg *config.Config) (model.DB, error) {

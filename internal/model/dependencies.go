@@ -11,6 +11,9 @@ type Dependencies interface {
 	Domains() DomainDependencies
 	Config() *config.Config
 	Database() DB
+	// IsReady reports whether the application finished initializing and is
+	// ready to serve traffic (used by the readiness probe).
+	IsReady() bool
 }
 
 // DomainDependencies represents the interface for domain-specific dependencies

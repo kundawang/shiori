@@ -100,6 +100,14 @@ type DatabaseConfig struct {
 	DBMS string `env:"DBMS"` // Deprecated
 	// DBMS requires more environment variables. Check the database package for more information.
 	URL string `env:"DATABASE_URL"`
+
+	// Wait-for-database startup mode (disabled by default). When enabled, the
+	// server starts immediately and retries connecting to the database with an
+	// exponential backoff instead of failing fast on the first connection error.
+	WaitEnabled         bool          `env:"DATABASE_WAIT_ENABLED,default=false"`
+	WaitTimeout         time.Duration `env:"DATABASE_WAIT_TIMEOUT,default=60s"`
+	WaitInitialInterval time.Duration `env:"DATABASE_WAIT_INITIAL_INTERVAL,default=500ms"`
+	WaitMaxInterval     time.Duration `env:"DATABASE_WAIT_MAX_INTERVAL,default=5s"`
 }
 
 type StorageConfig struct {
@@ -141,6 +149,10 @@ func (c *Config) DebugConfiguration(logger *logrus.Logger) {
 	logger.Debugf(" SHIORI_DEVELOPMENT: %t", c.Development)
 	logger.Debugf(" SHIORI_DATABASE_URL: %s", c.Database.URL)
 	logger.Debugf(" SHIORI_DBMS: %s", c.Database.DBMS)
+	logger.Debugf(" SHIORI_DATABASE_WAIT_ENABLED: %t", c.Database.WaitEnabled)
+	logger.Debugf(" SHIORI_DATABASE_WAIT_TIMEOUT: %s", c.Database.WaitTimeout)
+	logger.Debugf(" SHIORI_DATABASE_WAIT_INITIAL_INTERVAL: %s", c.Database.WaitInitialInterval)
+	logger.Debugf(" SHIORI_DATABASE_WAIT_MAX_INTERVAL: %s", c.Database.WaitMaxInterval)
 	logger.Debugf(" SHIORI_DIR: %s", c.Storage.DataDir)
 	logger.Debugf(" SHIORI_HTTP_ENABLED: %t", c.Http.Enabled)
 	logger.Debugf(" SHIORI_HTTP_PORT: %d", c.Http.Port)

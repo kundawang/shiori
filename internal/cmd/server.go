@@ -2,11 +2,17 @@ package cmd
 
 import (
 	"context"
+	"errors"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/go-shiori/shiori/internal/config"
+	"github.com/go-shiori/shiori/internal/database"
+	"github.com/go-shiori/shiori/internal/dependencies"
 	"github.com/go-shiori/shiori/internal/http"
 	"github.com/go-shiori/shiori/internal/model"
+	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -49,7 +55,7 @@ func newServerCommandHandler() func(cmd *cobra.Command, args []string) {
 		serveWebUIV2, _ := cmd.Flags().GetBool("experimental-serve-web-ui-v2")
 		secretKey, _ := cmd.Flags().GetBytesHex("secret-key")
 
-		cfg, dependencies := initShiori(ctx, cmd)
+		cfg, logger := initShioriConfig(cmd)
 
 		// Validate root path
 		if rootPath == "" {
@@ -87,18 +93,95 @@ func newServerCommandHandler() func(cmd *cobra.Command, args []string) {
 			cfg.Http.ServeWebUIV2 = serveWebUIV2
 		})
 
-		dependencies.Logger().Infof("Starting Shiori v%s", model.BuildVersion)
+		logger.Infof("Starting Shiori v%s", model.BuildVersion)
 
-		server, err := http.NewHttpServer(dependencies.Logger()).Setup(cfg, dependencies)
+		if cfg.Database.WaitEnabled {
+			runServerWithWaitForDatabase(ctx, cmd, cfg, logger)
+			return
+		}
+
+		// Default mode: fail fast if the database is not reachable
+		db, err := openDatabase(logger, ctx, cfg)
 		if err != nil {
-			dependencies.Logger().WithError(err).Fatal("error setting up server")
+			logger.WithError(err).Fatal("error opening database")
+		}
+
+		if err := db.Migrate(ctx); err != nil {
+			logger.WithError(err).Fatalf("Error running migration")
+		}
+
+		deps := initShioriDependencies(cmd, cfg, logger, db)
+
+		server, err := http.NewHttpServer(logger).Setup(cfg, deps)
+		if err != nil {
+			logger.WithError(err).Fatal("error setting up server")
 		}
 
 		if err := server.Start(ctx); err != nil {
-			dependencies.Logger().WithError(err).Fatal("error starting server")
+			logger.WithError(err).Fatal("error starting server")
 		}
-		dependencies.Logger().Debug("started http server")
+		logger.Debug("started http server")
 
 		server.WaitStop(ctx)
 	}
+}
+
+// runServerWithWaitForDatabase starts the HTTP server right away and connects to
+// the database in the background, retrying with a configurable backoff. Until the
+// database is initialized the readiness probe reports not ready and non-probe
+// requests are rejected with 503; the liveness probe keeps reporting success so
+// orchestrators don't restart the container while it waits.
+func runServerWithWaitForDatabase(ctx context.Context, cmd *cobra.Command, cfg *config.Config, logger *logrus.Logger) {
+	// Allow shutdown signals to interrupt the database wait
+	waitCtx, stopWait := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stopWait()
+
+	deps := dependencies.NewDependencies(logger, nil, cfg)
+	deps.SetReady(false)
+
+	server, err := http.NewHttpServer(logger).Setup(cfg, deps)
+	if err != nil {
+		logger.WithError(err).Fatal("error setting up server")
+	}
+
+	if err := server.Start(ctx); err != nil {
+		logger.WithError(err).Fatal("error starting server")
+	}
+	logger.Debug("started http server")
+
+	waitCfg := database.WaitForDatabaseConfig{
+		Timeout:         cfg.Database.WaitTimeout,
+		InitialInterval: cfg.Database.WaitInitialInterval,
+		MaxInterval:     cfg.Database.WaitMaxInterval,
+	}
+
+	go func() {
+		db, err := database.WaitForDatabase(waitCtx, logger, waitCfg, func(ctx context.Context) (model.DB, error) {
+			return openDatabase(logger, ctx, cfg)
+		}, database.PingCheck)
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				logger.Info("database wait interrupted by shutdown signal")
+				return
+			}
+			logger.WithError(err).Fatal("database did not become ready")
+		}
+
+		// Initialize exactly once, after the database became available
+		if err := db.Migrate(waitCtx); err != nil {
+			if errors.Is(err, context.Canceled) {
+				logger.Info("database migration interrupted by shutdown signal")
+				return
+			}
+			logger.WithError(err).Fatal("Error running migration")
+		}
+
+		deps.SetDatabase(db)
+		wireShioriDomains(deps, cfg)
+		ensureShioriOwnerAccount(cmd, deps, cfg, logger)
+		deps.SetReady(true)
+		logger.Info("database initialized, server is ready to serve traffic")
+	}()
+
+	server.WaitStop(ctx)
 }

@@ -49,11 +49,20 @@ func (s *HttpServer) Setup(cfg *config.Config, deps *dependencies.Dependencies) 
 		globalMiddleware = append(globalMiddleware, middleware.NewLoggingMiddleware())
 	}
 
-	// System routes with logging middleware
+	// System routes with logging middleware. Probe endpoints are intentionally
+	// registered without the readiness gate so orchestrators can distinguish
+	// "still waiting for the database" from "ready".
 	s.mux.HandleFunc("GET /system/liveness", ToHTTPHandler(deps,
 		handlers.HandleLiveness,
 		globalMiddleware...,
 	))
+	s.mux.HandleFunc("GET /system/readiness", ToHTTPHandler(deps,
+		handlers.HandleReadiness,
+		globalMiddleware...,
+	))
+
+	// Reject every other request with 503 while the application is not ready
+	globalMiddleware = append(globalMiddleware, middleware.NewReadinessMiddleware())
 
 	// Bookmark routes
 	s.mux.HandleFunc("GET /bookmark/{id}/content", ToHTTPHandler(deps, handlers.HandleBookmarkContent, globalMiddleware...))

@@ -53,6 +53,7 @@ func TestHttpServer_Setup(t *testing.T) {
 			want   int
 		}{
 			{"GET", "/system/liveness", http.StatusOK},
+			{"GET", "/system/readiness", http.StatusOK},
 			{"GET", "/api/v1/system/info", http.StatusUnauthorized}, // Requires auth
 			{"GET", "/api/v1/accounts", http.StatusUnauthorized},    // Requires auth
 			{"POST", "/api/v1/auth/login", http.StatusBadRequest},   // Bad request because no body
@@ -66,6 +67,40 @@ func TestHttpServer_Setup(t *testing.T) {
 				require.Equal(t, tt.want, w.Code)
 			})
 		}
+	})
+
+	t.Run("requests are rejected while not ready", func(t *testing.T) {
+		cfg, deps := testutil.GetTestConfigurationAndDependencies(t, ctx, logger)
+		deps.SetReady(false)
+
+		server := NewHttpServer(logger)
+		s, err := server.Setup(cfg, deps)
+		require.NoError(t, err)
+
+		// Probes keep working so orchestrators can tell waiting apart from ready
+		for _, path := range []string{"/system/liveness", "/system/readiness"} {
+			req := httptest.NewRequest("GET", path, nil)
+			w := httptest.NewRecorder()
+			s.mux.ServeHTTP(w, req)
+			if path == "/system/liveness" {
+				require.Equal(t, http.StatusOK, w.Code, "liveness must keep reporting success while waiting")
+			} else {
+				require.Equal(t, http.StatusServiceUnavailable, w.Code, "readiness must not report success while waiting")
+			}
+		}
+
+		// Every other route is rejected with 503 instead of hitting an uninitialized database
+		req := httptest.NewRequest("GET", "/api/v1/accounts", nil)
+		w := httptest.NewRecorder()
+		s.mux.ServeHTTP(w, req)
+		require.Equal(t, http.StatusServiceUnavailable, w.Code)
+
+		// Once initialization finishes, traffic flows again
+		deps.SetReady(true)
+		req = httptest.NewRequest("GET", "/system/readiness", nil)
+		w = httptest.NewRecorder()
+		s.mux.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
 	})
 
 	t.Run("swagger routes when enabled", func(t *testing.T) {

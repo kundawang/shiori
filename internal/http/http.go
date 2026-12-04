@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/go-shiori/shiori/internal/http/webcontext"
@@ -13,8 +14,19 @@ func ToHTTPHandler(deps model.Dependencies, h model.HttpHandler, middlewares ...
 		c := webcontext.NewWebContext(w, r)
 
 		// Execute OnRequest middlewares
-		for _, m := range middlewares {
+		for i, m := range middlewares {
 			if err := m.OnRequest(deps, c); err != nil {
+				// The middleware already wrote a response: run the OnResponse
+				// chain of the middlewares that already ran (some buffer the
+				// response writer and need to flush it) and stop the pipeline
+				if errors.Is(err, model.ErrRequestHandled) {
+					for j := i; j >= 0; j-- {
+						if err := middlewares[j].OnResponse(deps, c); err != nil {
+							deps.Logger().WithError(err).Error("middleware error in response")
+						}
+					}
+					return
+				}
 				// Handle middleware error
 				deps.Logger().WithError(err).Error("middleware error in request")
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
