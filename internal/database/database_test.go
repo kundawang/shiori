@@ -61,6 +61,9 @@ func testDatabase(t *testing.T, dbFactory testDatabaseFactory) {
 		"testGetAccount":                 testGetAccount,
 		"testListAccounts":               testListAccounts,
 		"testListAccountsWithPassword":   testListAccountsWithPassword,
+		// Login attempts
+		"testLoginAttempts":           testLoginAttempts,
+		"testLoginAttemptsConcurrent": testLoginAttemptsConcurrent,
 	}
 
 	for testName, testCase := range tests {

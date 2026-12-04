@@ -27,6 +27,15 @@ type AuthDomain interface {
 	CheckToken(ctx context.Context, userJWT string) (*AccountDTO, error)
 	GetAccountFromCredentials(ctx context.Context, username, password string) (*AccountDTO, error)
 	CreateTokenForAccount(account *AccountDTO, expiration time.Time) (string, error)
+	// IsLoginBlocked reports whether password logins for the given identity
+	// are currently rejected because of a cooldown after too many failures.
+	IsLoginBlocked(ctx context.Context, username, ip string, now time.Time) (bool, error)
+	// RecordLoginFailure stores one more failed password login for the
+	// identity and returns the updated attempt counter.
+	RecordLoginFailure(ctx context.Context, username, ip string, now time.Time) (*LoginAttempt, error)
+	// ResetLoginAttempts clears the failure counter for the identity. It is
+	// called after a successful login and only touches that identity.
+	ResetLoginAttempts(ctx context.Context, username, ip string) error
 }
 
 type AccountsDomain interface {

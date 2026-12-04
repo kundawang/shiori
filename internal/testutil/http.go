@@ -41,6 +41,14 @@ func WithHeader(name, value string) Option {
 	}
 }
 
+// WithRemoteAddr sets the remote address of the request, useful for tests
+// that depend on the source IP (for example login rate limiting).
+func WithRemoteAddr(addr string) Option {
+	return func(c model.WebContext) {
+		c.Request().RemoteAddr = addr
+	}
+}
+
 // WithAuthToken adds an authorization token to the request
 func WithAuthToken(token string) Option {
 	return func(c model.WebContext) {

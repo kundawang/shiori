@@ -2,6 +2,7 @@ package domains
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,6 +14,81 @@ import (
 
 type AuthDomain struct {
 	deps *dependencies.Dependencies
+	// now returns the current time. It is a field so tests can freeze the
+	// clock and deterministically exercise windows and cooldowns.
+	now func() time.Time
+}
+
+// IsLoginBlocked reports whether password logins for the (username, ip)
+// identity are currently rejected. A counter whose most recent failure is
+// older than the configured window has expired and is cleared, allowing a
+// fresh set of attempts. When rate limiting is disabled it always returns
+// false.
+func (d *AuthDomain) IsLoginBlocked(ctx context.Context, username, ip string, now time.Time) (bool, error) {
+	cfg := d.deps.Config().Http
+	if !cfg.LoginRateLimitEnabled {
+		return false, nil
+	}
+
+	attempt, err := d.deps.Database().GetLoginAttempt(ctx, username, ip)
+	if err != nil {
+		if errors.Is(err, model.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	// The whole counter has aged out: drop it and start from scratch.
+	if now.Sub(attempt.LastFailedAt) >= cfg.LoginRateLimitWindow {
+		if err := d.deps.Database().ResetLoginAttempts(ctx, username, ip); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+
+	if attempt.Failures < cfg.LoginRateLimitMaxTries {
+		return false, nil
+	}
+
+	// Threshold reached: stay blocked until the cooldown elapses.
+	return now.Sub(attempt.LastFailedAt) < cfg.LoginRateLimitCooldown, nil
+}
+
+// RecordLoginFailure atomically increments the failed login counter for the
+// identity and returns the updated record. The increment is performed in the
+// shared database, so concurrent requests handled by different instances
+// cannot bypass the threshold.
+func (d *AuthDomain) RecordLoginFailure(ctx context.Context, username, ip string, now time.Time) (*model.LoginAttempt, error) {
+	cfg := d.deps.Config().Http
+	if !cfg.LoginRateLimitEnabled {
+		return &model.LoginAttempt{Username: username, IP: ip, Failures: 1, LastFailedAt: now}, nil
+	}
+
+	return d.deps.Database().RecordLoginFailure(ctx, model.DBLoginAttemptsOptions{
+		Username: username,
+		IP:       ip,
+		Window:   cfg.LoginRateLimitWindow,
+		Now:      now,
+	})
+}
+
+// ResetLoginAttempts clears the failures for the given identity only.
+func (d *AuthDomain) ResetLoginAttempts(ctx context.Context, username, ip string) error {
+	if !d.deps.Config().Http.LoginRateLimitEnabled {
+		return nil
+	}
+	return d.deps.Database().ResetLoginAttempts(ctx, username, ip)
+}
+
+// Now returns the time used by the domain. It defaults to time.Now and can be
+// overridden in tests to freeze the clock.
+func (d *AuthDomain) Now() time.Time {
+	return d.now()
+}
+
+// SetNow overrides the clock used by the domain. It is intended for tests.
+func (d *AuthDomain) SetNow(now func() time.Time) {
+	d.now = now
 }
 
 type JWTClaim struct {
@@ -89,5 +165,6 @@ func (d *AuthDomain) CreateTokenForAccount(account *model.AccountDTO, expiration
 func NewAuthDomain(deps *dependencies.Dependencies) *AuthDomain {
 	return &AuthDomain{
 		deps: deps,
+		now:  time.Now,
 	}
 }

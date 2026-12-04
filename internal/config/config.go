@@ -69,6 +69,14 @@ type HttpConfig struct {
 	SSOProxyAuth           bool     `env:"SSO_PROXY_AUTH_ENABLED,default=false"`
 	SSOProxyAuthHeaderName string   `env:"SSO_PROXY_AUTH_HEADER_NAME,default=Remote-User"`
 	SSOProxyAuthTrusted    []string `env:"SSO_PROXY_AUTH_TRUSTED,default=10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7"`
+
+	// Login rate limiting. Failed password logins are counted per
+	// (username, source IP) combination and stored in the shared database,
+	// so multiple Shiori instances enforce the same threshold.
+	LoginRateLimitEnabled  bool          `env:"HTTP_LOGIN_RATE_LIMIT_ENABLED,default=True"`
+	LoginRateLimitMaxTries int           `env:"HTTP_LOGIN_RATE_LIMIT_MAX_TRIES,default=5"`
+	LoginRateLimitWindow   time.Duration `env:"HTTP_LOGIN_RATE_LIMIT_WINDOW,default=15m"`
+	LoginRateLimitCooldown time.Duration `env:"HTTP_LOGIN_RATE_LIMIT_COOLDOWN,default=5m"`
 }
 
 // SetDefaults sets the default values for the configuration
@@ -91,6 +99,18 @@ func (c *HttpConfig) IsValid() error {
 
 	if c.ServeWebUIV2 && !c.ServeWebUI {
 		return fmt.Errorf("you need to enable serving the Web UI to use the experimental Web UI v2")
+	}
+
+	if c.LoginRateLimitEnabled {
+		if c.LoginRateLimitMaxTries <= 0 {
+			return fmt.Errorf("login rate limit max tries should be greater than zero")
+		}
+		if c.LoginRateLimitWindow <= 0 {
+			return fmt.Errorf("login rate limit window should be greater than zero")
+		}
+		if c.LoginRateLimitCooldown <= 0 {
+			return fmt.Errorf("login rate limit cooldown should be greater than zero")
+		}
 	}
 
 	return nil
@@ -159,6 +179,10 @@ func (c *Config) DebugConfiguration(logger *logrus.Logger) {
 	logger.Debugf(" SHIORI_SSO_PROXY_AUTH_ENABLED: %t", c.Http.SSOProxyAuth)
 	logger.Debugf(" SHIORI_SSO_PROXY_AUTH_HEADER_NAME: %s", c.Http.SSOProxyAuthHeaderName)
 	logger.Debugf(" SHIORI_SSO_PROXY_AUTH_TRUSTED: %v", c.Http.SSOProxyAuthTrusted)
+	logger.Debugf(" SHIORI_HTTP_LOGIN_RATE_LIMIT_ENABLED: %t", c.Http.LoginRateLimitEnabled)
+	logger.Debugf(" SHIORI_HTTP_LOGIN_RATE_LIMIT_MAX_TRIES: %d", c.Http.LoginRateLimitMaxTries)
+	logger.Debugf(" SHIORI_HTTP_LOGIN_RATE_LIMIT_WINDOW: %s", c.Http.LoginRateLimitWindow)
+	logger.Debugf(" SHIORI_HTTP_LOGIN_RATE_LIMIT_COOLDOWN: %s", c.Http.LoginRateLimitCooldown)
 }
 
 func (c *Config) IsValid() error {

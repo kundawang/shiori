@@ -45,6 +45,27 @@ Most configuration can be set directly using environment variables or flags. The
 | `SHIORI_SSO_PROXY_AUTH_ENABLED`            | false          | No       | Enable SSO Auth Proxy Header                          |
 | `SHIORI_SSO_PROXY_AUTH_HEADER_NAME`        | Remote-User    | No       | List of CIDRs of trusted proxies                      |
 | `SHIORI_SSO_PROXY_AUTH_TRUSTED`            | 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7    | No       | List of CIDRs of trusted proxies                 |
+| `SHIORI_HTTP_LOGIN_RATE_LIMIT_ENABLED`     | true           | No       | Throttle failed password logins                       |
+| `SHIORI_HTTP_LOGIN_RATE_LIMIT_MAX_TRIES`   | 5              | No       | Consecutive failed logins allowed before the cooldown |
+| `SHIORI_HTTP_LOGIN_RATE_LIMIT_WINDOW`      | 15m            | No       | Period after which the failure counter resets         |
+| `SHIORI_HTTP_LOGIN_RATE_LIMIT_COOLDOWN`    | 5m             | No       | Duration for which logins are blocked after the limit is reached |
+
+#### Password login rate limiting
+
+When rate limiting is enabled, failed password logins are counted per
+combination of submitted username and source IP. The counters are stored in
+the shared database, so every Shiori instance connected to the same database
+enforces the same limit: concurrent requests cannot bypass the threshold.
+
+After `SHIORI_HTTP_LOGIN_RATE_LIMIT_MAX_TRIES` consecutive failures, further
+login attempts for that identity are rejected with HTTP `429 Too Many
+Requests` until the cooldown elapses. A failure older than the configured
+window restarts the counter, and a successful login clears only the counter of
+that exact identity. Requests for unknown accounts go through the same path
+and return the same responses as existing accounts, so account existence
+cannot be inferred. API token validation and existing sessions are not
+affected by this setting; set
+`SHIORI_HTTP_LOGIN_RATE_LIMIT_ENABLED=false` to disable the feature entirely.
 
 ### Storage Configuration
 

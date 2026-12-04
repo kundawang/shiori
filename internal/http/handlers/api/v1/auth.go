@@ -9,6 +9,7 @@ import (
 	"github.com/go-shiori/shiori/internal/http/middleware"
 	"github.com/go-shiori/shiori/internal/http/response"
 	"github.com/go-shiori/shiori/internal/model"
+	"github.com/go-shiori/shiori/internal/webserver"
 )
 
 type loginRequestPayload struct {
@@ -39,6 +40,7 @@ type loginResponseMessage struct {
 // @Param		payload	body		loginRequestPayload		false	"Login data"
 // @Success	200		{object}	loginResponseMessage	"Login successful"
 // @Failure	400		{object}	nil						"Invalid login data"
+// @Failure	429		{object}	nil						"Too many failed attempts, temporarily blocked"
 // @Router		/api/v1/auth/login [post]
 func HandleLogin(deps model.Dependencies, c model.WebContext) {
 	var payload loginRequestPayload
@@ -52,9 +54,39 @@ func HandleLogin(deps model.Dependencies, c model.WebContext) {
 		return
 	}
 
-	account, err := deps.Domains().Auth().GetAccountFromCredentials(c.Request().Context(), payload.Username, payload.Password)
+	authDomain := deps.Domains().Auth()
+	// The rate limit identity combines the submitted username and the
+	// request source. Unknown usernames go through the same path, so an
+	// attacker cannot distinguish existing from non-existing accounts.
+	sourceIP := webserver.GetUserRealIP(c.Request())
+	now := authDomainNow(authDomain)
+
+	blocked, err := authDomain.IsLoginBlocked(c.Request().Context(), payload.Username, sourceIP, now)
 	if err != nil {
+		deps.Logger().WithError(err).Error("failed to check login rate limit")
+		response.SendInternalServerError(c)
+		return
+	}
+	if blocked {
+		response.SendError(c, http.StatusTooManyRequests, model.ErrLoginBlocked.Error())
+		return
+	}
+
+	account, err := authDomain.GetAccountFromCredentials(c.Request().Context(), payload.Username, payload.Password)
+	if err != nil {
+		// Record the failure even when the account does not exist: the
+		// response stays identical to a regular bad-password response.
+		if _, recordErr := authDomain.RecordLoginFailure(c.Request().Context(), payload.Username, sourceIP, now); recordErr != nil {
+			deps.Logger().WithError(recordErr).Error("failed to record login failure")
+		}
 		response.SendError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// A successful login only resets the counter for this exact identity.
+	if err := authDomain.ResetLoginAttempts(c.Request().Context(), payload.Username, sourceIP); err != nil {
+		deps.Logger().WithError(err).Error("failed to reset login attempts")
+		response.SendInternalServerError(c)
 		return
 	}
 
@@ -65,7 +97,7 @@ func HandleLogin(deps model.Dependencies, c model.WebContext) {
 
 	expirationTime := time.Now().Add(expiration)
 
-	token, err := deps.Domains().Auth().CreateTokenForAccount(account, expirationTime)
+	token, err := authDomain.CreateTokenForAccount(account, expirationTime)
 	if err != nil {
 		response.SendInternalServerError(c)
 		return
@@ -75,6 +107,19 @@ func HandleLogin(deps model.Dependencies, c model.WebContext) {
 		Token:      token,
 		Expiration: expirationTime.Unix(),
 	})
+}
+
+// authDomainNow returns the clock used by the auth domain when it exposes one
+// (the concrete implementation allows freezing time in tests), falling back
+// to the wall clock otherwise.
+func authDomainNow(authDomain model.AuthDomain) time.Time {
+	type clock interface {
+		Now() time.Time
+	}
+	if timed, ok := authDomain.(clock); ok {
+		return timed.Now()
+	}
+	return time.Now()
 }
 
 // @Summary					Refresh a token for an account

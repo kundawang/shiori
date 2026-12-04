@@ -101,6 +101,20 @@ type DB interface {
 
 	// BookmarkExists checks if a bookmark with the given ID exists in the database
 	BookmarkExists(ctx context.Context, bookmarkID int) (bool, error)
+
+	// GetLoginAttempt returns the failed login counter for the given
+	// (username, ip) combination. It returns ErrNotFound when no record
+	// exists (or the previous one expired and was cleared).
+	GetLoginAttempt(ctx context.Context, username, ip string) (*LoginAttempt, error)
+
+	// RecordLoginFailure atomically increments the failed login counter for
+	// the given (username, ip) combination. Counters older than window are
+	// reset to a single failure, and the returned record holds the new value.
+	RecordLoginFailure(ctx context.Context, opts DBLoginAttemptsOptions) (*LoginAttempt, error)
+
+	// ResetLoginAttempts clears the failed login counter for the given
+	// (username, ip) combination. It is called after a successful login.
+	ResetLoginAttempts(ctx context.Context, username, ip string) error
 }
 
 // DBOrderMethod is the order method for getting bookmarks

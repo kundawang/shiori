@@ -220,6 +220,9 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Invalid login data"
+                    },
+                    "429": {
+                        "description": "Too many failed attempts, temporarily blocked"
                     }
                 }
             }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
@@ -116,4 +117,57 @@ func TestConfigIsValid(t *testing.T) {
 		cfg.Http.RootPath = "/invalid"
 		require.Error(t, cfg.IsValid())
 	})
+}
+
+func TestLoginRateLimitConfig(t *testing.T) {
+	log := logrus.New()
+
+	t.Run("defaults are enabled with sane values", func(t *testing.T) {
+		cfg := ParseServerConfiguration(context.TODO(), log)
+		require.True(t, cfg.Http.LoginRateLimitEnabled)
+		require.Positive(t, cfg.Http.LoginRateLimitMaxTries)
+		require.Positive(t, cfg.Http.LoginRateLimitWindow)
+		require.Positive(t, cfg.Http.LoginRateLimitCooldown)
+		require.NoError(t, cfg.Http.IsValid())
+	})
+
+	t.Run("environment variables are parsed", func(t *testing.T) {
+		t.Setenv("SHIORI_HTTP_LOGIN_RATE_LIMIT_ENABLED", "false")
+		t.Setenv("SHIORI_HTTP_LOGIN_RATE_LIMIT_MAX_TRIES", "7")
+		t.Setenv("SHIORI_HTTP_LOGIN_RATE_LIMIT_WINDOW", "20m")
+		t.Setenv("SHIORI_HTTP_LOGIN_RATE_LIMIT_COOLDOWN", "2m")
+
+		cfg := ParseServerConfiguration(context.TODO(), log)
+		require.False(t, cfg.Http.LoginRateLimitEnabled)
+		require.Equal(t, 7, cfg.Http.LoginRateLimitMaxTries)
+		require.Equal(t, 20*time.Minute, cfg.Http.LoginRateLimitWindow)
+		require.Equal(t, 2*time.Minute, cfg.Http.LoginRateLimitCooldown)
+	})
+
+	t.Run("disabled bypasses validation", func(t *testing.T) {
+		cfg := ParseServerConfiguration(context.TODO(), log)
+		cfg.Http.LoginRateLimitEnabled = false
+		cfg.Http.LoginRateLimitMaxTries = 0
+		cfg.Http.LoginRateLimitWindow = 0
+		cfg.Http.LoginRateLimitCooldown = 0
+		require.NoError(t, cfg.Http.IsValid())
+	})
+
+	for _, invalid := range []struct {
+		name   string
+		apply  func(cfg *Config)
+		errMsg string
+	}{
+		{"zero max tries", func(cfg *Config) { cfg.Http.LoginRateLimitMaxTries = 0 }, "max tries"},
+		{"zero window", func(cfg *Config) { cfg.Http.LoginRateLimitWindow = 0 }, "window"},
+		{"zero cooldown", func(cfg *Config) { cfg.Http.LoginRateLimitCooldown = 0 }, "cooldown"},
+	} {
+		t.Run(invalid.name, func(t *testing.T) {
+			cfg := ParseServerConfiguration(context.TODO(), log)
+			invalid.apply(cfg)
+			err := cfg.Http.IsValid()
+			require.Error(t, err)
+			require.Contains(t, err.Error(), invalid.errMsg)
+		})
+	}
 }
